@@ -147,10 +147,10 @@ class CorsRegistrationTests(unittest.TestCase):
     def _cors_registered(self, configured: str) -> bool:
         from fastapi import FastAPI
 
-        from app.middleware import setup_middlewares
+        from app.api.middleware import setup_middlewares
 
         app = FastAPI()
-        with mock.patch("app.middleware.settings") as settings:
+        with mock.patch("app.api.middleware.settings") as settings:
             settings.cors_allow_origins = configured
             setup_middlewares(app)
         return any(m.cls is CORSMiddleware for m in app.user_middleware)
@@ -177,7 +177,7 @@ class RouterProtectionContractTests(unittest.TestCase):
         return deps
 
     def test_admin_token_protected_endpoints(self) -> None:
-        from app.api import approvals, incidents, skills
+        from app.api.routes import approvals, incidents, skills
 
         cases = [
             (approvals.router, "/approvals/{req_id}/decide", "POST"),
@@ -191,7 +191,7 @@ class RouterProtectionContractTests(unittest.TestCase):
                 self.assertIn(require_admin_token, deps)
 
     def test_webhook_endpoint_requires_api_key(self) -> None:
-        from app.api import webhook
+        from app.api.routes import webhook
 
         deps = self._route_dependencies(
             webhook.router, "/webhook/alertmanager", "POST"
@@ -199,7 +199,7 @@ class RouterProtectionContractTests(unittest.TestCase):
         self.assertIn(require_webhook_api_key, deps)
 
     def test_read_endpoints_stay_open(self) -> None:
-        from app.api import approvals, skills
+        from app.api.routes import approvals, skills
 
         for router, path, method in [
             (approvals.router, "/approvals/pending", "GET"),
@@ -221,7 +221,7 @@ class HttpGateIntegrationTests(unittest.TestCase):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
 
-        from app.api import approvals, webhook
+        from app.api.routes import approvals, webhook
 
         app = FastAPI()
         app.include_router(approvals.router)

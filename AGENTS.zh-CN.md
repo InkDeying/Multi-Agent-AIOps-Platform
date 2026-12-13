@@ -45,7 +45,7 @@ fast/deep 双诊断模式、证据审计、审批结构、LLM Wiki、检索评�
 
 ### 已验证技术栈
 
-- 容器基线是 Python 3.12（见 `Dockerfile`）。仓库没有声明更宽 Python 兼容范围的包元数据。
+- 容器与包元数据基线是 Python 3.12（见 `Dockerfile` 与 `pyproject.toml`，`>=3.12,<3.13`）。
 - FastAPI 和 Uvicorn 提供 HTTP/SSE 应用。
 - LangGraph 执行 fast 与 deep 诊断图。
 - Milvus 保存向量，Redis 保存队列和运行态协调，Postgres 保存事件与诊断事实。
@@ -117,29 +117,19 @@ python benchmark/run_benchmark.py ragas --limit 5
 | `docs/ARCHITECTURE.md` | 当前架构、运行边界、安全边界和已知限制 |
 | `docs/CONCURRENCY_TEST_GUIDE.md` | 可复现的队列、限流和并发检查 |
 | `docs/PRESSURE_TEST_REPORT.md` | 特定历史环境下的压测证据 |
-| `app/api/` | HTTP/SSE 入口和请求响应契约 |
-| `app/common/` | 跨层纯工具；不得包含业务、IO、settings 或上层依赖 |
-| `app/services/` | 诊断、RAG Chat 等用例服务 |
-| `app/orchestration/` | 诊断模式选择、Deep 上下文加载、执行、审计、事件转换和调用方 Hook |
-| `app/agents/fast/` | fast 图、状态、Skill-Plan-Execute-Replan 节点、报告合成、reroute 策略和最终工具目录装配 |
-| `app/agents/deep/` | deep 图、状态、专业 Agent 规格/共享执行体、证据归并、RCA 和报告渲染 |
-| `app/agents/delegates/` | 可复用的 `delegate_to_*` Agent 定义和工具适配器 |
-| `app/harness/core/` | LLM 工厂、解析、结构化输出、Provider 适配和 Harness 通用能力 |
-| `app/harness/prompts/` | fast 诊断图和 RAG Chat 的 prompt 文本；运行时策略不放在这里 |
-| `app/harness/rag/` | RAG 能力，包括 query 改写、历史摘要压缩、文档索引、Embedding、切分、向量/混合检索和按 Provider 拆分的 Rerank |
-| `app/harness/mcp/` | MCP 客户端生命周期和 Lazy MCP 工具暴露 |
-| `app/harness/runtime/` | Agent Harness 门面、权限、工具编排、预算、错误和 replan 策略；持久化适配器不放这里 |
-| `app/harness/skills/` | Skill 模型、加载器、注册表、Playbook 和 Skill 文档 |
-| `app/harness/tools/` | 工具元数据、本地工具和基础工具加载 |
-| `app/harness/wiki/` | 运行时 LLM Wiki 经验存储、召回、跨进程写锁和确定性文本工具 |
-| `app/incidents/` | 告警归一化/关联、事件入库、任务入队派发与补偿重投、诊断任务存储和任务级清理 |
-| `app/evidence/`、`app/db/` | 证据、审批、AgentRun/ToolCall、RAG Chat 记忆、Wiki 存储路径、Postgres/Redis/Milvus 共享原语和 Schema |
-| `app/queue/` | Redis Streams、Worker 协调、分布式并发槽、Redis 限流计数和队列可观测性 |
-| `mcp_servers/` | 外部 MCP 进程边界 |
+| `app/main.py`、`app/worker.py`、`app/bootstrap.py` | HTTP API 入口（`uvicorn app.main:app`）、后台诊断 Worker 入口（`python -m app.worker`）以及共享组合根、配置校验与优雅收尾 |
+| `app/core/` | L0 全局底座：模块化配置（`core/config/`）、日志、异常、跨层端口（`core/ports.py`）和告警分级口径（`core/severity.py`），无上行依赖 |
+| `app/infra/` | L1 基础设施适配器：Postgres 连接池/Schema（`postgres.py`）、SQL 辅助底座（`db_helpers.py`）、共享 Redis（`redis.py`）、Milvus（`milvus.py`）、跨进程缓存版本同步（`sync_signal.py`）、Redis Streams 队列（`queue.py`）、分布式并发槽（`concurrency.py`）、限流计数（`rate_limiter.py`）和联网搜索（`websearch.py`） |
+| `app/domain/` | L2 领域事实与仓储：按实体分为 `incidents/`（告警/事件组/任务/入队派发与补偿）、`evidence/`（任务级隔离证据）、`audit/`（AgentRun/ToolCall）、`approvals/` 和 `chat_memory/` |
+| `app/ai/` | L3 领域无关的 AI 引擎：`llm/`（工厂/探活/解析/结构化输出）、`runtime/`（策略中枢、`ExecutionContext`、fail-closed 权限、`tool_filter`、`tool_executor`、`react_loop`、预算、错误和事件旁路）、`tools/`（元数据注册中心、MCP 优先/本地兜底加载器与本地/Prometheus 工具）、`mcp/`（客户端与权限/审计受控的 Lazy MCP）、`skills/`（Playbook 与注册表）、`rag/`（切分/Embedding/混合检索/重排/`query_transform`）和 `wiki/`（`paths`/文件锁/文本工具/存储） |
+| `app/workflows/` | L4 诊断工作流：`transitions.py`、`diagnosis/`（`runner`/`event_mapper`/`wiki_hooks`/`deep_context`/`audit_runner`）、`fast/`（`build_fast_graph`/状态/Prompt/`replan_policy`/`reroute_policy`/报告合成/节点）和 `deep/`（`build_deep_graph`/状态/Prompt/专业 Agent 规格与执行体/归并/RCA/处置建议/报告渲染） |
+| `app/services/` | L5 业务用例服务，按业务域分组：`diagnosis/`（`stream_service`/统一 `intake_service`/`incident_service`/`webhook_service`）、`chat/`（`chat_service`/`stream_runner`/`prompts`/`session_service`/`compaction`/`web_context`）和 `ops/`（`approval_service`/`queue_service`/`health_service`/`document_service`/`skill_service`/`wiki_service`/`eval_service`） |
+| `app/api/` | L6 HTTP/SSE 接入层：`middleware.py`、`security.py`、`rate_limit.py`、`schemas/`（全部 HTTP DTO 契约）和 `routes/`（11 个路由模块，零越层例外） |
+| `mcp_servers/` | 外部 MCP 进程边界（容器兼容 `system`/`websearch`/`network`；宿主机侧 `winlog`/`docker`） |
 | `benchmark/` | 检索/RAG 评测数据集、运行器和生成报告 |
 | `data/kb_corpus/` | 版本化公开 RAG 语料，不是运维文档 |
 | `data/wiki/` | 运行时经验库，只提交约定文件 |
-| `frontend/` | FastAPI 提供的静态 Web UI |
+| `frontend/` | FastAPI 提供的静态 Web UI（`frontend/js/` 原生 ES Modules） |
 | `open-webSearch-main/` | 第三方内嵌搜索服务，修改必须独立隔离 |
 
 不要在 README、架构文档、Benchmark 和压测报告之间重复同一事实；应链接到信息所有者。
@@ -167,7 +157,7 @@ python benchmark/run_benchmark.py ragas --limit 5
 - `PERMISSION_MODE=bypass` 只允许开发使用，不能推荐给公开或生产部署。
 - 可重试副作用必须具备幂等性，或明确的不确定结果恢复路径。队列 ACK、重试、Pending
   回收和 DLQ 必须保持可区分。"已落库但从未入队" 的 pending 任务由 Worker 侧补偿扫描
-  重投（`app/incidents/dispatch.py`），并用原子入队占位防止重复投递。
+  重投（`app/domain/incidents/dispatcher.py`），并用原子入队占位防止重复投递。
 - Provider 专属行为不能塞进 API 路由；入口、用例、编排、运行时和 Provider 边界应保持分离。
 - 短期报告缓存等跨用例副作用由所属 Service 通过显式 Runner Hook 注入；编排层不直接写入
   这些存储。
@@ -176,12 +166,12 @@ python benchmark/run_benchmark.py ragas --limit 5
 
 以下区域的修改需要聚焦证据，通常还需单独确认：
 
-- `.env.example` 与 `app/config.py`：Provider 选择、凭证、公共端点、并发和安全默认值。
-- `app/harness/runtime/permissions.py`、`tool_filter.py`、`tool_runner.py`、`app/api/security.py`
-  和 `app/db/approvals.py`：对外安全与副作用边界。
+- `.env.example` 与 `app/core/config/`：Provider 选择、凭证、公共端点、并发和安全默认值。
+- `app/ai/runtime/permissions.py`、`tool_filter.py`、`tool_executor.py`、`react_loop.py`、`app/api/security.py`
+  和 `app/domain/approvals/repository.py`：对外安全与副作用边界。
 - `mcp_servers/docker_server.py`：包含重启操作，不能把所有 Docker 工具视为只读。
-- `app/db/postgres.py`：Schema 与持久化兼容性。
-- `app/queue/`、分布式并发槽、限流器、Worker 恢复和 DLQ：并发与重复执行风险。
+- `app/infra/postgres.py`：Schema 与持久化兼容性。
+- `app/infra/queue.py`、`concurrency.py`、`rate_limiter.py`、Worker 恢复（`app/worker.py`）和 DLQ：并发与重复执行风险。
 - `data/wiki/`：可能包含运行时事件信息，必须继续保持忽略。
 - Benchmark 与压测：可能创建任务、写事实库、调用 Provider 或产生费用。先用小输入，
   且只清理测试范围数据。
@@ -189,7 +179,7 @@ python benchmark/run_benchmark.py ragas --limit 5
 
 ## 7. 验证要求
 
-仓库已有聚焦行为契约的 `unittest` 测试，但仍没有 `pyproject.toml` 或 CI Workflow。不能把
+仓库已有 `pyproject.toml`、全仓 AST 分层守护和聚焦行为契约的 `unittest` 测试，但仍没有 CI Workflow。不能把
 这些测试描述为 Provider、数据库、MCP、集成或端到端覆盖率。
 
 安全基线检查：

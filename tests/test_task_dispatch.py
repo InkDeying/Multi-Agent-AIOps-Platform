@@ -15,8 +15,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from app.incidents import dispatch as dispatch_module
-from app.incidents.dispatch import (
+from app.domain.incidents import dispatcher as dispatch_module
+from app.domain.incidents.dispatcher import (
     dispatch_diagnosis_task,
     requeue_unqueued_pending_tasks,
 )
@@ -180,7 +180,7 @@ class RequeueScanTests(unittest.TestCase):
 
 class SubmitServiceHonestyTests(unittest.TestCase):
     def _run(self, dispatch_return, needs_enqueue=True, task_created=True):
-        from app.services import diagnosis_submission_service as svc
+        from app.services.diagnosis import intake_service as svc
 
         repo, dsp = mock.AsyncMock(), mock.AsyncMock()
         repo.create_manual_task.return_value = _ingest_result(
@@ -231,7 +231,7 @@ class SubmitServiceHonestyTests(unittest.TestCase):
 
 class FromChatServiceTests(unittest.TestCase):
     def test_from_chat_requeues_never_enqueued_reuse(self) -> None:
-        from app.services import incident_service as svc
+        from app.services.diagnosis import incident_service as svc
 
         repo, dsp = mock.AsyncMock(), mock.AsyncMock()
         repo.create_manual_task.return_value = _ingest_result(
@@ -257,6 +257,68 @@ class FromChatServiceTests(unittest.TestCase):
         dsp.assert_awaited_once()
 
 
+class ManualTaskIngestContractTests(unittest.TestCase):
+    """确保手动建单与 TaskStoreMixin 的三元组契约保持同步。"""
+
+    class _Transaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    class _Connection:
+        def transaction(self):
+            return ManualTaskIngestContractTests._Transaction()
+
+        async def execute(self, *args):
+            return "OK"
+
+    class _Acquire:
+        def __init__(self, connection):
+            self.connection = connection
+
+        async def __aenter__(self):
+            return self.connection
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+    def _run(self, *, task_created: bool, needs_enqueue: bool):
+        from app.domain.incidents.repository import IncidentRepository
+        import app.domain.incidents._ingest_store as ingest_module
+
+        repository = IncidentRepository()
+        connection = self._Connection()
+        helper = mock.AsyncMock(
+            return_value=("task-1", task_created, needs_enqueue)
+        )
+        with mock.patch.object(ingest_module, "acquire", return_value=self._Acquire(connection)), \
+                mock.patch.object(repository, "_create_or_get_task", helper):
+            result = asyncio.run(
+                repository.create_manual_task(
+                    source="submit:session-1",
+                    title="CPU high",
+                    query="CPU 使用率持续过高",
+                    severity="warning",
+                    service="app",
+                )
+            )
+        return result, helper
+
+    def test_new_manual_task_propagates_enqueue_requirement(self) -> None:
+        result, helper = self._run(task_created=True, needs_enqueue=True)
+        self.assertTrue(result.task_created)
+        self.assertTrue(result.needs_enqueue)
+        helper.assert_awaited_once()
+
+    def test_pending_reuse_propagates_enqueue_requirement(self) -> None:
+        result, helper = self._run(task_created=False, needs_enqueue=True)
+        self.assertFalse(result.task_created)
+        self.assertTrue(result.needs_enqueue)
+        helper.assert_awaited_once()
+
+
 class WebhookServiceTests(unittest.TestCase):
     def _payload(self):
         return SimpleNamespace(
@@ -275,7 +337,7 @@ class WebhookServiceTests(unittest.TestCase):
         )
 
     def test_ingestion_failure_goes_to_failed_list(self) -> None:
-        from app.services import webhook_service as svc
+        from app.services.diagnosis import webhook_service as svc
 
         repo, dsp = mock.AsyncMock(), mock.AsyncMock()
         repo.ingest_alertmanager_alert.side_effect = RuntimeError("pg down")
@@ -287,7 +349,7 @@ class WebhookServiceTests(unittest.TestCase):
         dsp.assert_not_awaited()
 
     def test_enqueue_deferred_still_reports_accepted_not_failed(self) -> None:
-        from app.services import webhook_service as svc
+        from app.services.diagnosis import webhook_service as svc
 
         repo, dsp = mock.AsyncMock(), mock.AsyncMock()
         repo.ingest_alertmanager_alert.return_value = _ingest_result()
@@ -301,7 +363,7 @@ class WebhookServiceTests(unittest.TestCase):
         dsp.assert_awaited_once()
 
     def test_reuse_without_enqueue_need_skips_dispatch(self) -> None:
-        from app.services import webhook_service as svc
+        from app.services.diagnosis import webhook_service as svc
 
         repo, dsp = mock.AsyncMock(), mock.AsyncMock()
         repo.ingest_alertmanager_alert.return_value = _ingest_result(
@@ -318,8 +380,8 @@ class WebhookServiceTests(unittest.TestCase):
 class WorkerRequeueGuardTests(unittest.TestCase):
     def test_handle_message_acks_duplicate_when_claim_fails(self) -> None:
         """并发双消息的第二条认领失败: ACK 丢弃, 不重复执行诊断。"""
-        import app.diagnosis_worker as worker_module
-        from app.diagnosis_worker import DiagnosisWorker
+        import app.worker as worker_module
+        from app.worker import DiagnosisWorker
 
         worker = DiagnosisWorker(consumer_name="test")
         repo, queue = mock.AsyncMock(), mock.AsyncMock()
@@ -329,7 +391,7 @@ class WorkerRequeueGuardTests(unittest.TestCase):
         with mock.patch.object(worker_module, "incident_repository", repo), \
                 mock.patch.object(worker_module, "incident_queue", queue), \
                 mock.patch.object(
-                    worker_module, "run_legacy_langgraph_with_audit", audit
+                    worker_module, "run_diagnosis_with_audit", audit
                 ):
             asyncio.run(
                 worker.handle_message(
@@ -341,8 +403,8 @@ class WorkerRequeueGuardTests(unittest.TestCase):
 
     def test_handle_failure_does_not_rerun_succeeded_task(self) -> None:
         """诊断已成功、仅 ACK 失败: 必须补 ACK 而不是打回 pending 重跑。"""
-        import app.diagnosis_worker as worker_module
-        from app.diagnosis_worker import DiagnosisWorker
+        import app.worker as worker_module
+        from app.worker import DiagnosisWorker
 
         worker = DiagnosisWorker(consumer_name="test")
         repo, queue = mock.AsyncMock(), mock.AsyncMock()
@@ -360,8 +422,8 @@ class WorkerRequeueGuardTests(unittest.TestCase):
         queue.ack.assert_awaited_once()
 
     def test_handle_failure_ack_retry_failure_leaves_for_xautoclaim(self) -> None:
-        import app.diagnosis_worker as worker_module
-        from app.diagnosis_worker import DiagnosisWorker
+        import app.worker as worker_module
+        from app.worker import DiagnosisWorker
 
         worker = DiagnosisWorker(consumer_name="test")
         repo, queue = mock.AsyncMock(), mock.AsyncMock()
@@ -377,8 +439,8 @@ class WorkerRequeueGuardTests(unittest.TestCase):
         repo.mark_task_retry_pending.assert_not_awaited()
 
     def test_requeue_scan_failure_does_not_raise(self) -> None:
-        import app.diagnosis_worker as worker_module
-        from app.diagnosis_worker import DiagnosisWorker
+        import app.worker as worker_module
+        from app.worker import DiagnosisWorker
 
         worker = DiagnosisWorker(consumer_name="test")
         worker._last_requeue_monotonic = time.monotonic() - 3600
@@ -388,8 +450,8 @@ class WorkerRequeueGuardTests(unittest.TestCase):
         scan.assert_awaited_once()
 
     def test_requeue_respects_interval_gate(self) -> None:
-        import app.diagnosis_worker as worker_module
-        from app.diagnosis_worker import DiagnosisWorker
+        import app.worker as worker_module
+        from app.worker import DiagnosisWorker
 
         worker = DiagnosisWorker(consumer_name="test")
         worker._last_requeue_monotonic = time.monotonic()

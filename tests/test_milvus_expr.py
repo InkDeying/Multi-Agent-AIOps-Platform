@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.db.milvus import expr_literal
+from app.infra.milvus import expr_literal
 
 
 class ExprLiteralTests(unittest.TestCase):

@@ -1,21 +1,58 @@
 # ============================================================
 # Multi-Agent AIOps Platform - Docker Compose
 # ============================================================
-# 启动 Milvus 向量数据库 (含 etcd + minio + standalone + attu UI)
+# 启动基础设施 (Milvus + etcd + MinIO + Attu + Redis + Postgres + open-webSearch):
+#   docker compose up -d
 #
-# 使用:
-#   docker compose up -d        # 启动
-#   docker compose down         # 停止
-#   docker compose logs -f      # 看日志
+# 启动完整容器化应用栈 (基础设施 + 容器兼容 MCP + API + 3 个 Worker):
+#   docker compose --profile app up -d --build
 #
-# 端口:
-#   - 19530: Milvus gRPC
-#   - 9091:  Milvus REST
-#   - 9001:  MinIO 控制台 (root/Milvus)
-#   - 19531:  Attu Milvus 可视化界面
-#
-# 注意: 如果你已经有其他 Milvus 实例在跑 (如 super_biz_agent_py),
-#       请先停掉再启动本项目, 避免端口冲突.
+# 宿主机依赖型 MCP 说明:
+#   - mcp_servers/winlog_server.py 依赖 Windows PowerShell (Get-WinEvent),
+#     无法在 Linux 容器中工作, 请在 Windows 宿主机通过 scripts/run_all.ps1 运行;
+#   - mcp_servers/docker_server.py 依赖宿主机 docker CLI 与 docker.sock,
+#     安全起见默认不随容器镜像挂载 sock, 如需容器排查请在宿主机运行
+#     `python mcp_servers/docker_server.py` (默认通过 host.docker.internal:9111 接入)。
+# ============================================================
+
+x-app-environment: &app-environment
+  # 容器内用服务名互联, 覆盖 .env 里的 localhost
+  DATABASE_URL: postgresql://${POSTGRES_USER:-multi_agent}:${POSTGRES_PASSWORD:-multi_agent}@postgres:5432/${POSTGRES_DB:-multi_agent_aiops}
+  REDIS_URL: redis://redis:6379/0
+  MILVUS_HOST: standalone
+  OLLAMA_BASE_URL: http://host.docker.internal:11434
+  LOCAL_LLM_BASE_URL: http://host.docker.internal:11434/v1
+  OPEN_WEBSEARCH_BASE_URL: http://open-websearch:3310
+  MCP_SYSTEM_URL: http://mcp-system:9105/mcp
+  MCP_WEBSEARCH_URL: http://mcp-websearch:9106/mcp
+  MCP_NETWORK_URL: http://mcp-network:9109/mcp
+  # 宿主机侧 MCP (可选): 宿主机未启动时 mcp_client_manager 会静默降级
+  MCP_WINLOG_URL: ${MCP_WINLOG_URL:-http://host.docker.internal:9108/mcp}
+  MCP_DOCKER_URL: ${MCP_DOCKER_URL:-http://host.docker.internal:9111/mcp}
+
+x-worker-base: &worker-base
+  profiles: ["app"]
+  build:
+    context: .
+  env_file:
+    - .env
+  environment: *app-environment
+  volumes:
+    - ./data/wiki:/app/data/wiki
+  depends_on:
+    redis:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
+    standalone:
+      condition: service_healthy
+    mcp-system:
+      condition: service_healthy
+    mcp-websearch:
+      condition: service_healthy
+    mcp-network:
+      condition: service_healthy
+  restart: unless-stopped
 
 services:
   etcd:
@@ -142,9 +179,7 @@ services:
       retries: 10
 
   # ============================================================
-  # 应用层 (改造文档第 10 步): API + 3 个 Worker, 一键拉起高并发架构
-  # 放在 profile "app" 下: 默认 `docker compose up -d` 只起基础设施 (行为不变);
-  # 要连应用一起起: `docker compose --profile app up -d --build`
+  # 应用层 (profile "app"): 容器兼容 MCP + API + 3 个 Worker
   # ============================================================
   mcp-system:
     container_name: multi-agent-mcp-system
@@ -185,23 +220,6 @@ services:
       retries: 10
     restart: unless-stopped
 
-  mcp-winlog:
-    container_name: multi-agent-mcp-winlog
-    profiles: ["app"]
-    build:
-      context: .
-    env_file:
-      - .env
-    command: ["python", "mcp_servers/winlog_server.py"]
-    ports:
-      - "127.0.0.1:9108:9108"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 9108), 2); s.close()"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
   mcp-network:
     container_name: multi-agent-mcp-network
     profiles: ["app"]
@@ -219,23 +237,6 @@ services:
       retries: 10
     restart: unless-stopped
 
-  mcp-docker:
-    container_name: multi-agent-mcp-docker
-    profiles: ["app"]
-    build:
-      context: .
-    env_file:
-      - .env
-    command: ["python", "mcp_servers/docker_server.py"]
-    ports:
-      - "127.0.0.1:9111:9111"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 9111), 2); s.close()"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    restart: unless-stopped
-
   api:
     container_name: multi-agent-api
     profiles: ["app"]
@@ -243,19 +244,7 @@ services:
       context: .
     env_file:
       - .env
-    environment:
-      # 容器内用服务名互联, 覆盖 .env 里的 localhost
-      DATABASE_URL: postgresql://${POSTGRES_USER:-multi_agent}:${POSTGRES_PASSWORD:-multi_agent}@postgres:5432/${POSTGRES_DB:-multi_agent_aiops}
-      REDIS_URL: redis://redis:6379/0
-      MILVUS_HOST: standalone
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
-      LOCAL_LLM_BASE_URL: http://host.docker.internal:11434/v1
-      OPEN_WEBSEARCH_BASE_URL: http://open-websearch:3310
-      MCP_SYSTEM_URL: http://mcp-system:9105/mcp
-      MCP_WEBSEARCH_URL: http://mcp-websearch:9106/mcp
-      MCP_WINLOG_URL: http://mcp-winlog:9108/mcp
-      MCP_NETWORK_URL: http://mcp-network:9109/mcp
-      MCP_DOCKER_URL: http://mcp-docker:9111/mcp
+    environment: *app-environment
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9900", "--workers", "4"]
     ports:
       - "127.0.0.1:${APP_PORT:-9900}:9900"
@@ -273,130 +262,24 @@ services:
         condition: service_healthy
       mcp-websearch:
         condition: service_healthy
-      mcp-winlog:
-        condition: service_healthy
       mcp-network:
-        condition: service_healthy
-      mcp-docker:
         condition: service_healthy
     restart: unless-stopped
 
   worker-1:
+    <<: *worker-base
     container_name: multi-agent-worker-1
-    profiles: ["app"]
-    build:
-      context: .
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-multi_agent}:${POSTGRES_PASSWORD:-multi_agent}@postgres:5432/${POSTGRES_DB:-multi_agent_aiops}
-      REDIS_URL: redis://redis:6379/0
-      MILVUS_HOST: standalone
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
-      LOCAL_LLM_BASE_URL: http://host.docker.internal:11434/v1
-      OPEN_WEBSEARCH_BASE_URL: http://open-websearch:3310
-      MCP_SYSTEM_URL: http://mcp-system:9105/mcp
-      MCP_WEBSEARCH_URL: http://mcp-websearch:9106/mcp
-      MCP_WINLOG_URL: http://mcp-winlog:9108/mcp
-      MCP_NETWORK_URL: http://mcp-network:9109/mcp
-      MCP_DOCKER_URL: http://mcp-docker:9111/mcp
-    command: ["python", "-m", "app.diagnosis_worker", "--name", "worker-1"]
-    volumes:
-      - ./data/wiki:/app/data/wiki
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      mcp-system:
-        condition: service_healthy
-      mcp-websearch:
-        condition: service_healthy
-      mcp-winlog:
-        condition: service_healthy
-      mcp-network:
-        condition: service_healthy
-      mcp-docker:
-        condition: service_healthy
-    restart: unless-stopped
+    command: ["python", "-m", "app.worker", "--name", "worker-1"]
 
   worker-2:
+    <<: *worker-base
     container_name: multi-agent-worker-2
-    profiles: ["app"]
-    build:
-      context: .
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-multi_agent}:${POSTGRES_PASSWORD:-multi_agent}@postgres:5432/${POSTGRES_DB:-multi_agent_aiops}
-      REDIS_URL: redis://redis:6379/0
-      MILVUS_HOST: standalone
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
-      LOCAL_LLM_BASE_URL: http://host.docker.internal:11434/v1
-      OPEN_WEBSEARCH_BASE_URL: http://open-websearch:3310
-      MCP_SYSTEM_URL: http://mcp-system:9105/mcp
-      MCP_WEBSEARCH_URL: http://mcp-websearch:9106/mcp
-      MCP_WINLOG_URL: http://mcp-winlog:9108/mcp
-      MCP_NETWORK_URL: http://mcp-network:9109/mcp
-      MCP_DOCKER_URL: http://mcp-docker:9111/mcp
-    command: ["python", "-m", "app.diagnosis_worker", "--name", "worker-2"]
-    volumes:
-      - ./data/wiki:/app/data/wiki
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      mcp-system:
-        condition: service_healthy
-      mcp-websearch:
-        condition: service_healthy
-      mcp-winlog:
-        condition: service_healthy
-      mcp-network:
-        condition: service_healthy
-      mcp-docker:
-        condition: service_healthy
-    restart: unless-stopped
+    command: ["python", "-m", "app.worker", "--name", "worker-2"]
 
   worker-3:
+    <<: *worker-base
     container_name: multi-agent-worker-3
-    profiles: ["app"]
-    build:
-      context: .
-    env_file:
-      - .env
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-multi_agent}:${POSTGRES_PASSWORD:-multi_agent}@postgres:5432/${POSTGRES_DB:-multi_agent_aiops}
-      REDIS_URL: redis://redis:6379/0
-      MILVUS_HOST: standalone
-      OLLAMA_BASE_URL: http://host.docker.internal:11434
-      LOCAL_LLM_BASE_URL: http://host.docker.internal:11434/v1
-      OPEN_WEBSEARCH_BASE_URL: http://open-websearch:3310
-      MCP_SYSTEM_URL: http://mcp-system:9105/mcp
-      MCP_WEBSEARCH_URL: http://mcp-websearch:9106/mcp
-      MCP_WINLOG_URL: http://mcp-winlog:9108/mcp
-      MCP_NETWORK_URL: http://mcp-network:9109/mcp
-      MCP_DOCKER_URL: http://mcp-docker:9111/mcp
-    command: ["python", "-m", "app.diagnosis_worker", "--name", "worker-3"]
-    volumes:
-      - ./data/wiki:/app/data/wiki
-    depends_on:
-      redis:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      mcp-system:
-        condition: service_healthy
-      mcp-websearch:
-        condition: service_healthy
-      mcp-winlog:
-        condition: service_healthy
-      mcp-network:
-        condition: service_healthy
-      mcp-docker:
-        condition: service_healthy
-    restart: unless-stopped
+    command: ["python", "-m", "app.worker", "--name", "worker-3"]
 
 networks:
   default:

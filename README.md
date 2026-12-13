@@ -255,32 +255,21 @@ X-API-Key: your-webhook-key              # webhook (或 Authorization: Bearer)
 ```text
 .
 ├── app/
-│   ├── agents/              # 诊断 Agent 主域
-│   │   ├── fast/            # fast graph、state 和节点
-│   │   ├── deep/            # deep graph、state 和专业节点
-│   │   └── delegates/       # delegate_to_* 通用委托 Agent
-│   ├── api/                 # FastAPI 路由
-│   ├── middleware.py        # HTTP 中间件
-│   ├── harness/             # AI/AIOps Harness 工程
-│   │   ├── core/            # LLM、Provider 和通用基础能力
-│   │   ├── rag/             # Embedding、Milvus、检索和 Rerank
-│   │   ├── mcp/             # MCP 客户端和动态工具
-│   │   ├── skills/          # Skill 注册表与 Playbook
-│   │   ├── tools/           # 工具定义、装配与元数据
-│   │   ├── wiki/            # LLM Wiki 经验库
-│   │   └── runtime/         # Harness、权限、审批和工具编排
-│   ├── orchestration/       # 诊断执行与审计
-│   ├── services/            # API 面向的业务用例
-│   ├── incidents/           # 事件与任务事实
-│   ├── evidence/            # 诊断证据
-│   ├── db/                  # Postgres 持久化
-│   ├── queue/               # Redis Streams、并发槽和限流
-│   └── schemas/             # 请求/响应与领域契约
+│   ├── main.py              # FastAPI HTTP/SSE 入口 (uvicorn app.main:app)
+│   ├── worker.py            # 后台诊断 Worker 入口 (python -m app.worker)
+│   ├── bootstrap.py         # API / Worker 共享组合根与生命周期管理
+│   ├── core/                # L0 底座: config / logging / exceptions / ports / severity
+│   ├── infra/               # L1 设施: postgres / redis / milvus / queue / concurrency / rate_limiter / sync_signal / websearch
+│   ├── domain/              # L2 领域事实与仓储: incidents / evidence / audit / approvals / chat_memory
+│   ├── ai/                  # L3 通用 AI 引擎: llm / runtime / tools / mcp / skills / rag / wiki
+│   ├── workflows/           # L4 诊断工作流: diagnosis (编排与审计) / fast / deep / transitions
+│   ├── services/            # L5 业务用例服务: diagnosis / chat / ops
+│   └── api/                 # L6 HTTP 接入层: middleware / security / rate_limit / schemas / routes
 ├── benchmark/               # 检索与 RAG 评测
 ├── data/kb_corpus/          # 公开 RAG 语料
 ├── docs/                    # 架构、并发验证、压测和 SOP
-├── frontend/                # Web UI
-├── mcp_servers/             # MCP 工具服务
+├── frontend/                # Web UI (frontend/js/ 原生 ES Modules)
+├── mcp_servers/             # MCP 工具服务 (容器兼容 + 宿主机侧)
 ├── open-webSearch-main/     # 第三方本地搜索服务
 └── scripts/                 # 启动、导入、告警模拟与压测脚本
 ```
@@ -288,7 +277,7 @@ X-API-Key: your-webhook-key              # webhook (或 Authorization: Bearer)
 ## 文档导航
 
 - [系统架构与已知限制](docs/ARCHITECTURE.md)
-- [Skill 层与扩展方式](app/harness/skills/README.md)
+- [Skill 层与扩展方式](app/ai/skills/README.md)
 - [Benchmark 使用说明](benchmark/README.md)
 - [并发与队列测试指南](docs/CONCURRENCY_TEST_GUIDE.md)
 - [历史压测报告](docs/PRESSURE_TEST_REPORT.md)

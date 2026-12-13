@@ -74,7 +74,7 @@ $orphaned = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         $_.CommandLine -match $projectPattern -and
         (
             $_.CommandLine -match 'uvicorn(?:\.exe)?\s+app\.main:app' -or
-            $_.CommandLine -match 'app\.diagnosis_worker' -or
+            $_.CommandLine -match 'app\.worker' -or
             $_.CommandLine -match 'mcp_servers\\.*_server\.py'
         )
     }

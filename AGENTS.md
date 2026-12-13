@@ -60,8 +60,7 @@ durable detail that cannot fit this orientation map in
 
 ### Verified stack
 
-- Python 3.12 is the container baseline (`Dockerfile`). The repository has no
-  package metadata declaring a wider supported Python range.
+- Python 3.12 is the container and package baseline (`Dockerfile` and `pyproject.toml`, `>=3.12,<3.13`).
 - FastAPI and Uvicorn provide the HTTP/SSE application.
 - LangGraph runs the fast and deep diagnosis graphs.
 - Milvus stores vectors; Redis stores queue/runtime coordination; Postgres stores
@@ -143,29 +142,19 @@ gate; confirm credentials, cost, data scope, and service readiness first.
 | `docs/ARCHITECTURE.md` | Current architecture, runtime boundaries, safety boundaries, and known limitations |
 | `docs/CONCURRENCY_TEST_GUIDE.md` | Reproducible queue, rate-limit, and concurrency checks |
 | `docs/PRESSURE_TEST_REPORT.md` | Historical environment-specific pressure-test evidence |
-| `app/api/` | HTTP/SSE ingress and request/response contracts |
-| `app/common/` | Cross-layer pure helpers only; no business, IO, settings, or upper-layer imports |
-| `app/services/` | Use-case services such as diagnosis and RAG chat |
-| `app/orchestration/` | Diagnosis-mode selection, deep-context loading, execution, audit, event conversion, and caller-supplied hooks |
-| `app/agents/fast/` | Fast graph, state, Skill-Plan-Execute-Replan nodes, report synthesis, reroute policy, and final tool catalog assembly |
-| `app/agents/deep/` | Deep graph, state, specialist specs/shared runner, evidence reduction, RCA, and report rendering |
-| `app/agents/delegates/` | Reusable `delegate_to_*` agent definitions and tool adapters |
-| `app/harness/core/` | LLM factories, parsing, structured output, provider adapters, and shared Harness utilities |
-| `app/harness/prompts/` | Prompt text for the fast diagnosis graph and RAG chat; runtime policy remains outside this package |
-| `app/harness/rag/` | RAG capabilities including query rewriting, history summarization, document indexing, embeddings, splitting, vector/hybrid retrieval, and provider-specific reranking |
-| `app/harness/mcp/` | MCP client lifecycle and lazy MCP tool exposure |
-| `app/harness/runtime/` | Agent harness facade, permissions, tool orchestration, budgets, errors, and replan policy; persistence adapters stay outside |
-| `app/harness/skills/` | Skill models, loader, registry, playbooks, and Skill documentation |
-| `app/harness/tools/` | Tool metadata, local tool definitions, and base-tool loading |
-| `app/harness/wiki/` | Runtime LLM Wiki experience storage, recall, cross-process locking, and deterministic text utilities |
-| `app/incidents/` | Alert normalization/correlation, incident ingestion, task enqueue dispatch/requeue compensation, diagnosis-task storage, and task-scoped cleanup |
-| `app/evidence/`, `app/db/` | Evidence, approval, AgentRun/ToolCall, RAG chat memory, Wiki storage paths, shared Postgres/Redis/Milvus primitives, and schema ownership |
-| `app/queue/` | Redis Streams, worker coordination, distributed slots, Redis rate counters, and queue observability |
-| `mcp_servers/` | External MCP process boundaries |
+| `app/main.py`, `app/worker.py`, `app/bootstrap.py` | HTTP API entrypoint (`uvicorn app.main:app`), background diagnosis worker entrypoint (`python -m app.worker`), and shared composition root for lifecycle, validation, and teardown |
+| `app/core/` | L0 foundation: modular Pydantic Settings (`core/config/`), logging, exceptions, cross-layer ports (`core/ports.py`), and severity tiers (`core/severity.py`); zero upward imports |
+| `app/infra/` | L1 infrastructure adapters: Postgres pool/schema (`postgres.py`), SQL helpers (`db_helpers.py`), shared Redis (`redis.py`), Milvus (`milvus.py`), cross-process cache version sync (`sync_signal.py`), Redis Streams queue (`queue.py`), distributed concurrency slots (`concurrency.py`), rate counter (`rate_limiter.py`), and web search provider (`websearch.py`) |
+| `app/domain/` | L2 domain models, pure rules, and persistence repositories organized by entity: `incidents/` (alerts, groups, tasks, dispatch/requeue), `evidence/` (task-scoped evidence), `audit/` (AgentRun/ToolCall), `approvals/`, and `chat_memory/` |
+| `app/ai/` | L3 domain-agnostic AI engine: `llm/` (factory/health/parser/structured), `runtime/` (policy, `ExecutionContext`, fail-closed permissions, `tool_filter`, `tool_executor`, `react_loop`, budget, errors, `stream_sink`), `tools/` (registry, MCP-first/local-fallback loader, local/Prometheus tools), `mcp/` (client & permission/audit-enforced lazy tools), `skills/` (playbooks & registry), `rag/` (splitting, embeddings, hybrid retrieval, rerank, `query_transform`), and `wiki/` (`paths`, file lock, text utils, store) |
+| `app/workflows/` | L4 diagnosis workflows: `transitions.py`, `diagnosis/` (runner, `event_mapper`, `wiki_hooks`, `deep_context`, `audit_runner`), `fast/` (`build_fast_graph`, state, prompts, `replan_policy`, `reroute_policy`, report synthesis, nodes), and `deep/` (`build_deep_graph`, state, prompts, specialist specs/runner/tools, reducer, RCA, remediation, report renderer) |
+| `app/services/` | L5 use-case services grouped by domain: `diagnosis/` (`stream_service`, unified `intake_service`, `incident_service`, `webhook_service`), `chat/` (`chat_service`, `stream_runner`, `prompts`, `session_service`, `compaction`, `web_context`), and `ops/` (`approval_service`, `queue_service`, `health_service`, `document_service`, `skill_service`, `wiki_service`, `eval_service`) |
+| `app/api/` | L6 HTTP/SSE ingress: `middleware.py`, `security.py`, `rate_limit.py`, `schemas/` (all HTTP Pydantic DTOs), and `routes/` (11 FastAPI routers with zero layering exceptions) |
+| `mcp_servers/` | External MCP process boundaries (container-safe `system`/`websearch`/`network`; host-side `winlog`/`docker`) |
 | `benchmark/` | Retrieval/RAG evaluation datasets, runner, and generated reports |
 | `data/kb_corpus/` | Versioned public RAG corpus; not operational documentation |
 | `data/wiki/` | Runtime-generated experience store; only conventions are versioned |
-| `frontend/` | Static Web UI served by FastAPI |
+| `frontend/` | Static Web UI served by FastAPI (native ES Modules under `frontend/js/`) |
 | `open-webSearch-main/` | Vendored third-party search service; keep changes isolated |
 
 Do not duplicate the same facts across README, architecture, benchmark, and
@@ -205,7 +194,7 @@ are the compact boundaries an agent must preserve while editing:
   recovery path. Queue acknowledgement, retries, pending recovery, and DLQ
   behavior must remain distinguishable. Persisted-but-unqueued pending tasks
   are re-enqueued by the worker-side requeue reconciler
-  (`app/incidents/dispatch.py`), guarded by an atomic enqueue claim.
+  (`app/domain/incidents/dispatcher.py`), guarded by an atomic enqueue claim.
 - Do not move provider-specific behavior into API routes. Keep ingress, use-case,
   orchestration, runtime, and provider boundaries distinct.
 - Cross-use-case side effects such as short-term report caching are injected by
@@ -216,16 +205,16 @@ are the compact boundaries an agent must preserve while editing:
 
 Changes in these areas require focused evidence and usually separate approval:
 
-- `.env.example` and `app/config.py`: provider selection, credentials, public
+- `.env.example` and `app/core/config/`: provider selection, credentials, public
   endpoints, concurrency, and security defaults.
-- `app/harness/runtime/permissions.py`, `tool_filter.py`, `tool_runner.py`,
-  `app/api/security.py`, and `app/db/approvals.py`: public safety and
-  side-effect boundaries.
+- `app/ai/runtime/permissions.py`, `tool_filter.py`, `tool_executor.py`,
+  `react_loop.py`, `app/api/security.py`, and `app/domain/approvals/repository.py`:
+  public safety and side-effect boundaries.
 - `mcp_servers/docker_server.py`: contains a restart operation. Never treat every
   Docker tool as read-only.
-- `app/db/postgres.py`: schema and persistence compatibility.
-- `app/queue/`, distributed limiter, rate limiter, worker recovery, and DLQ:
-  concurrency and duplicate-execution risk.
+- `app/infra/postgres.py`: schema and persistence compatibility.
+- `app/infra/queue.py`, `concurrency.py`, `rate_limiter.py`, worker recovery
+  (`app/worker.py`), and DLQ: concurrency and duplicate-execution risk.
 - `data/wiki/`: may contain runtime incident information and must remain ignored.
 - Benchmark and pressure tests: may create tasks, write facts, call providers, or
   incur cost. Use small inputs first and clean only test-scoped data.
@@ -233,9 +222,9 @@ Changes in these areas require focused evidence and usually separate approval:
 
 ## 7. Validation Expectations
 
-The repository has focused `unittest` behavior-contract tests but no
-`pyproject.toml` or CI workflow. Do not describe these tests as provider,
-database, MCP, integration, or end-to-end coverage.
+The repository has `pyproject.toml`, full-repo AST layering guards, and focused
+`unittest` behavior-contract tests, but no CI workflow. Do not describe these
+tests as provider, database, MCP, integration, or end-to-end coverage.
 
 Safe baseline checks:
 

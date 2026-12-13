@@ -12,8 +12,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from app.services.rag import web_context
-from app.services.rag.web_context import build_restricted_web_query
+from app.services.chat import web_context
+from app.services.chat.web_context import build_restricted_web_query
 
 # 显式指定关键词表, 测试不依赖仓库默认配置
 _KEYWORDS = SimpleNamespace(rag_chat_web_search_keywords="redis,k8s")

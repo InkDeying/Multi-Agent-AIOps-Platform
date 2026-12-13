@@ -11,6 +11,7 @@
 """
 
 import ipaddress
+import platform
 import socket
 import subprocess
 import time
@@ -59,6 +60,16 @@ def _host_is_blocked(host: str) -> tuple[bool, str]:
     return False, ""
 
 
+def _build_ping_command(host: str, count: int) -> tuple[list[str], str]:
+    """按操作系统构造跨平台 ping 命令与输出编码 (Windows vs Linux/macOS)."""
+    system = platform.system().lower()
+    if system.startswith("win"):
+        return ["ping", "-n", str(count), "-w", "2000", host], "gbk"
+    if system == "darwin":
+        return ["ping", "-c", str(count), "-W", "2000", host], "utf-8"
+    return ["ping", "-c", str(count), "-W", "2", host], "utf-8"
+
+
 @mcp.tool(
     name="ping_host",
     description=(
@@ -76,17 +87,19 @@ def ping_host(host: str, count: int = 4) -> str:
     if blocked:
         return f"[拒绝] {host} 不允许 ping ({reason})"
     count = max(1, min(int(count or 4), 10))
+    cmd, encoding = _build_ping_command(host, count)
 
     try:
-        # Windows ping 默认 4 次, -n 指定次数, -w 单次超时 (毫秒)
         proc = subprocess.run(
-            ["ping", "-n", str(count), "-w", "2000", host],
+            cmd,
             capture_output=True,
             text=True,
             timeout=count * 3 + 5,
-            encoding="gbk",  # Windows ping 默认 GBK
+            encoding=encoding,
             errors="replace",
         )
+    except FileNotFoundError:
+        return "[失败] 当前环境未安装 ping 命令 (请在容器镜像安装 iputils-ping)"
     except subprocess.TimeoutExpired:
         return f"[失败] ping {host} 超时 (>{count*3+5}s)"
     except Exception as e:

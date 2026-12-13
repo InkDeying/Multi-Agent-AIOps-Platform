@@ -1,25 +1,44 @@
 """HTTP 层限流适配.
 
-Redis 计数实现位于 ``app.queue.rate_counter``；本模块只处理 Request 身份、
-429 响应和 API 调用所需的异常映射。
+Redis 计数实现位于 ``app.infra.rate_limiter``；本模块只处理 Request 身份、
+可信代理边界、凭证脱敏、429 响应和 API 调用所需的异常映射。
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 from typing import Optional
 
 from fastapi import HTTPException, Request
 from loguru import logger
 
-from app.queue.rate_counter import hit
+from app.infra.rate_limiter import hit
+
+
+def _trusted_proxies() -> set[str]:
+    """解析 TRUSTED_PROXY_IPS (逗号分隔); 默认空表示不信任客户端伪造的 X-Forwarded-For."""
+    raw = os.environ.get("TRUSTED_PROXY_IPS", "")
+    return {item.strip() for item in raw.split(",") if item.strip()}
 
 
 def client_ip(request: Request) -> str:
-    """取调用方 IP，优先 X-Forwarded-For，回落 request.client."""
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    """取调用方 IP; 仅当直连来源在 TRUSTED_PROXY_IPS 内 (或为 *) 时才采信 X-Forwarded-For."""
+    peer = request.client.host if request.client else "unknown"
+    trusted = _trusted_proxies()
+    if trusted and ("*" in trusted or peer in trusted):
+        xff = request.headers.get("x-forwarded-for")
+        if xff:
+            first = xff.split(",")[0].strip()
+            if first:
+                return first
+    return peer
+
+
+def credential_identity(credential: str) -> str:
+    """将敏感凭证 (API Key / Bearer) 哈希脱敏为限流身份, 避免原文进入 Redis key 或日志."""
+    digest = hashlib.sha256(credential.encode("utf-8")).hexdigest()[:16]
+    return f"key:{digest}"
 
 
 def _raise_429(

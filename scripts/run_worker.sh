@@ -10,4 +10,4 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 echo "[run_worker] starting $NAME (python=$PYTHON)"
-exec "$PYTHON" -m app.diagnosis_worker --name "$NAME"
+exec "$PYTHON" -m app.worker --name "$NAME"

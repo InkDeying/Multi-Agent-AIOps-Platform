@@ -180,9 +180,38 @@ function Start-PythonProcess {
     }
 }
 
-if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot ".env"))) {
+function Resolve-PostgresPort {
+    param([string]$EnvFile)
+
+    if (-not (Test-Path -LiteralPath $EnvFile)) {
+        return 5432
+    }
+
+    $dbUrlPort = 0
+    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith("#")) {
+            continue
+        }
+        if ($trimmed -match '^POSTGRES_PORT\s*=\s*["'']?(\d+)') {
+            return [int]$Matches[1]
+        }
+        if ($trimmed -match '^DATABASE_URL\s*=.*:(\d+)/') {
+            $dbUrlPort = [int]$Matches[1]
+        }
+    }
+
+    if ($dbUrlPort -gt 0) {
+        return $dbUrlPort
+    }
+    return 5432
+}
+
+$envFile = Join-Path $ProjectRoot ".env"
+if (-not (Test-Path -LiteralPath $envFile)) {
     throw ".env not found. Create it from .env.example and configure providers first."
 }
+$postgresPort = Resolve-PostgresPort -EnvFile $envFile
 
 $script:Python = Resolve-PythonPath -RequestedPath $PythonPath
 Write-Host "[run_all] project=$ProjectRoot"
@@ -205,7 +234,7 @@ if (-not $SkipInfra) {
     }
 
     Wait-TcpPort -Name "Redis" -Port 6379 -TimeoutSec 45 | Out-Null
-    Wait-TcpPort -Name "Postgres" -Port 5432 -TimeoutSec 45 | Out-Null
+    Wait-TcpPort -Name "Postgres" -Port $postgresPort -TimeoutSec 45 | Out-Null
     Wait-TcpPort -Name "Milvus" -Port 19530 -TimeoutSec 120 | Out-Null
     Wait-TcpPort -Name "open-webSearch" -Port 3310 -TimeoutSec 120 | Out-Null
 } else {
@@ -248,7 +277,7 @@ for ($index = 1; $index -le $Workers; $index++) {
     $workerName = "worker-$index"
     Start-PythonProcess `
         -Name $workerName `
-        -Arguments @("-m", "app.diagnosis_worker", "--name", $workerName)
+        -Arguments @("-m", "app.worker", "--name", $workerName)
 }
 
 Write-Host ""

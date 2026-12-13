@@ -13,14 +13,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from app.harness.wiki import store as wiki_store
-from app.harness.wiki.text_utils import (
+from app.ai.wiki import store as wiki_store
+from app.ai.wiki.text_utils import (
     format_index_line,
     format_log_line,
     is_index_line,
     parse_log_line,
 )
-from app.services import wiki_service
+from app.services.ops import wiki_service
 
 
 class LogLineRoundTripTests(unittest.TestCase):

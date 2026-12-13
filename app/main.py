@@ -25,63 +25,36 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
-from app.middleware import setup_middlewares
-from app.api import aiops, approvals, chat, documents, eval as eval_api
-from app.api import health, incidents, queue, skills, webhook, wiki
-from app.config import settings
-from app.common.approval_port import set_approval_port
-from app.db.approvals import approval_repository
-from app.harness.mcp.client import mcp_client_manager
-from app.db.milvus import milvus_manager
-from app.db.postgres import close_postgres, connect_postgres, init_incident_schema
-from app.exceptions import AppException
-from app.logging import setup_logging
-from app.queue.redis_streams import incident_queue
-from app.schemas.common import ApiResponse
+from app.api.middleware import setup_middlewares
+from app.api.routes import (
+    approvals,
+    chat,
+    diagnosis as aiops,
+    documents,
+    eval as eval_api,
+    health,
+    incidents,
+    queue,
+    skills,
+    webhook,
+    wiki,
+)
+from app.bootstrap import runtime_lifespan
+from app.core.config import settings
+from app.core.exceptions import AppException
+from app.core.logging import setup_logging
+from app.api.schemas.common import ApiResponse
 
 
 # ============================================================
-# Lifespan: 启动/关闭钩子
+# Lifespan: 启动/关闭钩子 (委托给统一组合根 app.bootstrap)
 # ============================================================
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """应用生命周期管理.
-
-    yield 之前: 启动时执行 (连数据库、初始化资源)
-    yield 之后: 关闭时执行 (清理资源)
-    """
-    set_approval_port(approval_repository)
-    # ==================== 启动 ====================
-    logger.info("=" * 60)
-    logger.info(f"启动 {settings.app_name} v{settings.app_version}")
-    logger.info(f"运行模式: {'DEBUG' if settings.debug else 'PRODUCTION'}")
-    logger.info("=" * 60)
-
-    # 1. 校验配置 (无效时直接抛错, 让 uvicorn 退出)
-    settings.validate_runtime()
-
-    # 2. 连接 Milvus (必需依赖, 失败则启动失败)
-    milvus_manager.connect()
-
-    # 3. 初始化 Incident Pipeline (Postgres 事实库 + Redis Stream 队列)
-    if settings.incident_pipeline_enabled:
-        await connect_postgres()
-        await init_incident_schema()
-        await incident_queue.connect()
-
-    # 4. 加载 MCP 工具 (可选依赖, 失败仅 warning)
-    await mcp_client_manager.connect(fail_silently=True)
-
-    logger.info("应用就绪, 等待请求...")
-    yield
-    # ==================== 关闭 ====================
-    logger.info("应用正在关闭...")
-    await mcp_client_manager.close()
-    if settings.incident_pipeline_enabled:
-        await incident_queue.close()
-        await close_postgres()
-    milvus_manager.disconnect()
-    logger.info("应用已关闭")
+    """应用生命周期管理 (统一复用 app.bootstrap.runtime_lifespan)."""
+    async with runtime_lifespan("api"):
+        logger.info("应用就绪, 等待请求...")
+        yield
 
 
 # ============================================================

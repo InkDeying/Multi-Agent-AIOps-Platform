@@ -60,8 +60,12 @@ def get_local_system_overview() -> str:
     description="获取当前电脑 CPU 和内存使用情况。只读操作，用于判断本机是否存在 CPU 或内存压力。",
 )
 def get_local_cpu_memory() -> str:
-    cpu_total = psutil.cpu_percent(interval=1)
-    cpu_per_core = psutil.cpu_percent(interval=None, percpu=True)
+    cpu_per_core = psutil.cpu_percent(interval=1, percpu=True)
+    cpu_total = (
+        round(sum(cpu_per_core) / len(cpu_per_core), 1)
+        if cpu_per_core
+        else psutil.cpu_percent(interval=1)
+    )
     memory = psutil.virtual_memory()
     lines = [
         "## 本机 CPU / 内存",

@@ -3,7 +3,7 @@
 # ============================================================
 # 同一镜像跑两种角色, 由 compose 的 command 区分:
 #   - API:    uvicorn app.main:app --workers N
-#   - Worker: python -m app.diagnosis_worker --name worker-X
+#   - Worker: python -m app.worker --name worker-X
 #
 # 构建:  docker compose --profile app build
 # 说明:  默认 rag_rerank_provider=dashscope (走 API), 不需要本地 torch;
@@ -16,9 +16,9 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
-# curl 用于健康检查; build-essential 给少数需要编译的轮子兜底
+# curl 用于健康检查; iputils-ping 供 mcp-network 的 ping_host 使用; build-essential 给少数需要编译的轮子兜底
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl build-essential \
+    && apt-get install -y --no-install-recommends curl iputils-ping build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

@@ -1,5 +1,10 @@
+﻿# ============================================================
+# Multi-Agent AIOps Platform - Legacy Windows compatibility launcher
 # ============================================================
-# Multi-Agent AIOps Platform - Windows launcher
+# [DEPRECATED] 本脚本仅保留旧版兼容性, 不启动完整的 V3 Postgres/Worker 拓扑。
+# 推荐使用:
+#   .\scripts\run_all.ps1   (完整本地 V3 栈: 基础设施 + 宿主机 MCP + API + Workers)
+#   .\scripts\stop_all.ps1  (停止全部本地进程)
 # ============================================================
 # Startup order:
 #   1. Start / check Milvus container

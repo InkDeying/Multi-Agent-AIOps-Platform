@@ -1,2 +1,0 @@
-"""Incident pipeline package."""
-

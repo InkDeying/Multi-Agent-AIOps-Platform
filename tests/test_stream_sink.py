@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from app.harness.runtime.stream_sink import emit, put_bounded, set_sink
+from app.ai.runtime.stream_sink import emit, put_bounded, set_sink
 
 
 class EmitModeTests(unittest.TestCase):

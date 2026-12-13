@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import unittest
 
-from app.common.severity import (
+from app.core.severity import (
     PRIORITY_FOR_TIER,
     TIER_DEEP_DIAGNOSIS,
     severity_tier,
 )
-from app.queue.redis_streams import level_for_severity
-from app.services.webhook_service import diagnosis_mode_for, priority_for
+from app.infra.queue import level_for_severity
+from app.services.diagnosis.webhook_service import diagnosis_mode_for, priority_for
 
 
 class _Alert:

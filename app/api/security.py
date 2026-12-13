@@ -17,7 +17,7 @@ import secrets
 
 from fastapi import Header, HTTPException, status
 
-from app.config import settings
+from app.core.config import settings
 
 
 def _forbidden(detail: str) -> HTTPException:

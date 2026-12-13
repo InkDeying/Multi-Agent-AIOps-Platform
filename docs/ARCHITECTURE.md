@@ -65,7 +65,7 @@ flowchart TD
 | 同步诊断 | `POST /api/v1/aiops/diagnose` | 少量即时交互，需要 SSE 过程事件 | API 进程 |
 | 后台诊断 | `POST /api/v1/aiops/diagnose/submit` 或 Alertmanager Webhook | 并发、告警洪峰、需要任务历史 | Redis 队列后的 Worker |
 
-两条路径复用 `app/orchestration/diagnosis_runner.py`，但后台路径会先把任务事实写入 Postgres，
+两条路径复用 `app/workflows/diagnosis/runner.py`，但后台路径会先把任务事实写入 Postgres，
 再通过 Redis Streams 交给 Worker。
 
 ## 3. fast 诊断图
@@ -80,31 +80,31 @@ Skill Router
 
 ### Skill Router
 
-`app/agents/fast/nodes/skill_router.py` 把 Skill 的名称、描述和触发词组织成菜单，请 LLM
+`app/workflows/fast/nodes/skill_router.py` 把 Skill 的名称、描述和触发词组织成菜单，请 LLM
 返回结构化选择。
 当 LLM 失败时，规则只负责判断输入是否属于 OnCall 范围，再回退到 `generic_oncall` 或直接结束。
 
 ### Planner / Executor / Replanner
 
 - Planner 根据选中的 Playbook 生成诊断步骤。
-- Executor 通过 `app/harness/runtime/tool_filter.py` 和权限决策收窄工具，再执行当前步骤。
-- Replanner 根据已获得证据继续、调整、切换 Skill 或结束。
-- Harness 统一管理模型档位、预算、Prompt 和运行统计。
+- Executor 通过 `app/ai/runtime/tool_filter.py` 和权限决策收窄工具，再经 `app/ai/runtime/react_loop.py` 与 `tool_executor.py` 执行当前步骤。
+- Replanner 结合 `app/workflows/fast/replan_policy.py` 和已获得证据继续、调整、切换 Skill 或结束。
+- `app/ai/runtime/policy.py` 统一管理模型档位、运行上限与预算评估；fast 专属 Prompt 归位于 `app/workflows/fast/prompts.py`。
 
-fast 图的装配入口为 `app/agents/fast/graph.py`，状态契约位于
-`app/agents/fast/state.py`，节点实现集中在 `app/agents/fast/nodes/`。
+fast 图的装配入口为 `app/workflows/fast/graph.py`（`build_fast_graph()`），状态契约位于
+`app/workflows/fast/state.py`，节点实现集中在 `app/workflows/fast/nodes/`。
 
 ### 工具边界
 
 Skill 的 `allowed_tools` 不是对所有查询工具的绝对白名单：
 
 - 写入、通知和高风险工具必须由 Skill 显式声明。
-- 已在 ToolMeta 中登记为只读的工具，可由运行时策略补充，降低 Skill 漏配导致模型猜测的风险。
-- PermissionMode 与 Guardrail 会继续给候选工具生成 `allow / ask / deny` 决策。
+- 已在 ToolMeta（`app/ai/tools/registry.py`）中登记为只读的工具，可由运行时策略补充，降低 Skill 漏配导致模型猜测的风险。
+- 未在 ToolMeta 登记的工具遵循 fail-closed 策略：`normal` 模式默认拦截，`ask_destructive` 模式需人工确认，仅 `bypass` 放行。
+- PermissionMode 与 Guardrail 会继续给候选工具生成 `allow / ask / deny` 决策；`fast`（并行与串行）、`deep` 专业 Agent、`Lazy MCP` 和 `RAG Chat` 统一复用同一套 `evaluate_tools_for_allowlist` + `resolve_tool_permission` + `ExecutionContext` 边界。
 - 高风险工具默认阻断；`ask_destructive` 模式可以进入人工审批。
 
-`app/harness/tools/loader.py` 只加载本地和 MCP 基础工具；`app/agents/tool_catalog.py` 再合并
-`app/agents/delegates/` 提供的 `delegate_to_*` 工具，避免基础工具加载器反向依赖 Agent。
+`app/ai/tools/loader.py` 按 **MCP 优先、本地兜底** 装配基础工具（并按需纳入 Prometheus 工具）及元数据登记完整性检查。早期的 `delegate_to_*` 二级委托层已移除，由 `fast` 直接调用原子工具、`deep` 负责多专家并行取证。
 
 ## 4. deep 诊断图
 
@@ -121,7 +121,7 @@ IncidentManager
 
 ### 上下文和派遣
 
-- `app/orchestration/deep_context.py` 在图启动前读取任务、事件组和 LLM Wiki 上下文，
+- `app/workflows/diagnosis/deep_context.py` 在图启动前读取任务、事件组和 LLM Wiki 上下文，
   并把成功、未找到或读取异常状态显式注入 Deep state。
 - IncidentManager 只规范化已注入的任务事实；手动 SSE 没有任务事实时会安全降级。
 - CorrelationContext 只把已注入的同组告警和 Wiki 历史经验转换为 Evidence，不执行 IO。
@@ -140,11 +140,12 @@ IncidentManager
 专业 Agent 使用隔离的最小 LLM/工具循环，只把压缩 Evidence 写入共享状态，中间对话不会互相
 传播。单个 Agent 失败时会返回带 `error_type` 的 Evidence，避免整张图因一个数据源失败而中断。
 
-deep 图的装配入口为 `app/agents/deep/graph.py`，共享状态位于
-`app/agents/deep/state.py`，各节点实现集中在 `app/agents/deep/nodes/`。
+deep 图的装配入口为 `app/workflows/deep/graph.py`，共享状态位于
+`app/workflows/deep/state.py`，专属 Prompt 位于 `app/workflows/deep/prompts.py`，各节点实现集中在 `app/workflows/deep/nodes/`。
 
-当前专业 Agent 使用硬编码的只读工具集合，并通过 `decisions=None` 调用并行工具运行器；它们尚未
-复用 fast 链路完整的 PermissionMode 决策。这是已知限制，新增任何写工具前必须先补齐权限集成。
+专业 Agent 从统一基础工具目录（`app/ai/tools/loader.py`）按只读白名单切片，并通过
+`evaluate_tools_for_allowlist` 接入与 fast 一致的 `PermissionMode` 决策和 `ExecutionContext`
+运行预算控制，不再传 `decisions=None`。
 
 ### 归并、RCA 与处置
 
@@ -153,8 +154,11 @@ deep 图的装配入口为 `app/agents/deep/graph.py`，共享状态位于
 - RemediationPlanner 生成建议，不直接执行处置。包含写入风险的建议必须标记人工确认。
 - ReportAgent 输出引用 Evidence 的结构化 Markdown 报告。
 
-deep 图内部暂用 `ev_0` 这类内存引用关联 Evidence；后台任务的审计路径再把运行结果写入事实库。
-这不是跨任务稳定的公共 Evidence ID。
+deep 图内部使用 `ev_0` 这类内存引用关联 Evidence；后台任务的审计路径
+（`app/workflows/diagnosis/audit_runner.py::run_diagnosis_with_audit`）会将专业 Agent 产出的 `evidence`、
+`candidates`、`rca`、`remediation` 与最终 `report` 完整持久化到 Postgres 事实库。
+诊断完成后的 LLM Wiki 沉淀由 `app/workflows/diagnosis/wiki_hooks.py` 运行在受控后台任务中，与核心诊断超时解耦，进程退出时由
+`app/bootstrap.py` 优雅等待收尾。
 
 ## 5. RAG 链路
 
@@ -169,20 +173,20 @@ Markdown / SOP / Alert corpus
     -> top-k parent context
 ```
 
-RAG Chat 的 query 改写和历史摘要压缩位于 `app/harness/rag/memory.py`，只负责
+RAG Chat 的 query 改写和历史摘要压缩位于 `app/ai/rag/query_transform.py`，只负责
 LLM 驱动的文本变换；Redis 会话读取、压缩阈值、消息裁剪和摘要写回位于
-`app/services/rag/memory.py`，避免 Harness 反向依赖 Services。
+`app/services/chat/compaction.py`，避免 AI 引擎反向依赖 Services。
 
 Milvus 的连接生命周期、健康检查、Collection 管理和底层查询/删除原语位于
-`app/db/milvus.py`；`app/harness/rag/document_index.py` 负责文档索引能力，
+`app/infra/milvus.py`；`app/ai/rag/document_index.py` 负责文档索引能力，
 LangChain VectorStore、Hybrid Search、Rerank 和 Parent-Child 检索编排也位于
-`app/harness/rag/`。Service 不直接依赖 Milvus SDK。
+`app/ai/rag/`。Service 不直接依赖 Milvus SDK。
 
 RAG Chat 会话消息和跨 session 的 AIOps 诊断报告缓存统一位于
-`app/db/rag_chat_memory.py`，使用不同 key 域但复用同一个 Redis 客户端。Agent 可见的完整工具目录由
-`app/agents/tool_catalog.py` 装配，`app/harness/tools/` 只提供基础工具和工具元数据。
-同步诊断是否写入短期报告缓存由 `app/services/aiops_service.py` 通过 Report Hook 注入；
-Worker 不传该 Hook，`diagnosis_runner` 不再直接写 RAG Chat 存储。
+`app/domain/chat_memory/store.py`，使用不同 key 域但复用同一个 Redis 客户端。Agent 可见的完整工具目录由
+`app/ai/tools/loader.py` 统一装配并校验元数据完整性。
+同步诊断是否写入短期报告缓存由 `app/services/diagnosis/stream_service.py` 通过 Report Hook 注入；
+Worker 不传该 Hook，`workflows/diagnosis/runner.py` 不再直接写 RAG Chat 存储。
 
 默认公开语料包括 954 条 Prometheus 告警文档、通用/Redis/MySQL SOP 和评测 Runbook。
 `scripts/convert_log_templates.py` 可以从用户提供的 loghub-2.0 数据额外生成日志模板，但这些模板
@@ -196,7 +200,7 @@ Worker 不传该 Hook，`diagnosis_runner` 不再直接写 RAG Chat 存储。
 ### Postgres
 
 Postgres 保存长期事实，包括 Alert、IncidentGroup、DiagnosisTask、AgentRun、ToolCall、Evidence、
-ApprovalRequest 和 Report。Schema 当前由 `app/db/postgres.py` 初始化；变更需要兼容与恢复方案。
+ApprovalRequest 和 Report。Schema 当前由 `app/infra/postgres.py` 初始化；变更需要兼容与恢复方案。
 
 ### Redis
 
@@ -207,7 +211,7 @@ Redis 保存运行态队列、Consumer Group、Worker 心跳、全局并发槽�
 
 `data/wiki/` 保存运行时经验。除 `CONVENTIONS.md` 外的内容由 `.gitignore` 排除，因为其中可能包含
 真实事件信息。不能把运行时 Wiki 当作可公开提交的普通文档。`log.md` 流水行与 `index.md` 目录行的
-格式由 `app/harness/wiki/text_utils.py` 单一定义，写端 ingest 与读端查询 API 共用同一组
+格式由 `app/ai/wiki/text_utils.py` 单一定义，文件路径由 `app/ai/wiki/paths.py` 统一提供，写端 ingest 与读端查询 API 共用同一组
 render/parse 函数，并有往返测试防止读写两端漂移。
 
 ## 7. 并发和失败恢复
@@ -224,7 +228,7 @@ render/parse 函数，并有往返测试防止读写两端漂移。
 ```
 
 - 手动接口和 Webhook 使用固定窗口限流；Redis 不可用时采用 fail-open。
-- 任务投递采用 "Postgres 原子占位 → XADD → 回写消息 id" 协议（`app/incidents/dispatch.py`）。
+- 任务投递采用 "Postgres 原子占位 → XADD → 回写消息 id" 协议（`app/domain/incidents/dispatcher.py`）。
   入队失败时占位被释放、任务回到 "pending 且无消息" 状态，接口如实返回
   `enqueued=false`；复用去重任务时若其从未入队，提交方会补投而不是静默复用。
 - Worker 周期运行补偿扫描（`DIAGNOSIS_REQUEUE_*`）：重投 "pending 但从未成功入队"
@@ -241,23 +245,24 @@ render/parse 函数，并有往返测试防止读写两端漂移。
 | 进程 | 入口 | 说明 |
 | --- | --- | --- |
 | API | `uvicorn app.main:app` | HTTP/SSE、前端静态文件、同步诊断和任务提交 |
-| Worker | `python -m app.diagnosis_worker` | 消费队列并执行后台诊断 |
-| MCP system | `mcp_servers/system_server.py` | 本机系统快照 |
+| Worker | `python -m app.worker` | 消费队列并执行后台诊断 |
+| MCP system | `mcp_servers/system_server.py` | 本机/容器系统快照 |
 | MCP websearch | `mcp_servers/websearch_server.py` | 本地 open-webSearch 适配 |
-| MCP winlog | `mcp_servers/winlog_server.py` | Windows 事件日志 |
-| MCP network | `mcp_servers/network_server.py` | DNS、HTTP、端口和 Ping |
-| MCP docker | `mcp_servers/docker_server.py` | Docker 查询与受控重启能力 |
+| MCP network | `mcp_servers/network_server.py` | 跨平台 DNS、HTTP、端口和 Ping |
+| MCP winlog（宿主机） | `mcp_servers/winlog_server.py` | Windows 事件日志（需在 Windows 宿主机运行，不纳入 Linux Compose `app` Profile） |
+| MCP docker（宿主机） | `mcp_servers/docker_server.py` | Docker 查询与受控重启能力（需宿主机 Docker CLI，不默认挂载 `docker.sock`） |
 | open-webSearch | `open-webSearch-main/` | 独立 Node.js 搜索服务 |
 
-API 和 Worker 使用同一个 Python 镜像，通过 Compose Command 区分角色。
+API 和 Worker 使用同一个 Python 镜像，通过 Compose Command 区分角色；`docker-compose.yml` 通过 YAML anchor 复用 Worker 配置，并显式声明 Worker 对 Milvus（`standalone`）的健康依赖。
 
 ## 9. 已知工程限制
 
-- 已有聚焦图拓扑、事件信封和确定性节点行为的 `unittest` 测试，但没有 CI Workflow、
-  `pyproject.toml` 或统一 Formatter 配置，也不覆盖真实 Provider、数据库、MCP 或端到端链路。
-- 多个核心模块仍较大，职责拆分和复杂度治理需要单独重构计划与回归证据。
-- Windows `run.ps1` 不是完整 V3 后台拓扑启动器；完整部署应使用 Compose `app` Profile。
-- deep 专业 Agent 尚未统一接入 fast 的 PermissionMode 决策。
+- 已有聚焦图拓扑、全仓 AST 分层、事件信封、权限预算审计、多进程同步与前端模块图完整性的 `unittest` 测试，
+  以及 `pyproject.toml` 元数据与 Ruff 规则固定，但尚无 CI Workflow，且单测不覆盖真实 Provider、
+  数据库、MCP 或端到端链路。
+- 进程内 BM25 索引与 SkillRegistry 通过 `app/infra/sync_signal.py` 的 Redis 版本号实现多进程懒同步，
+  仍适用于中小规模语料（超 10 万 chunks 仍需外置搜索引擎）。
+- 根目录 Windows `run.ps1` 已标记弃用（旧版兼容入口）；完整部署应使用 Compose `app` Profile 或 `scripts/run_all.ps1`。
 - LogAgent 默认只检索知识库，不连接真实日志后端。
 - CORS 默认不注册（仅同源）；跨源需求通过 `CORS_ALLOW_ORIGINS` 显式开启，`*`
   恢复旧的允许全部来源行为，仅建议本地调试使用。
@@ -279,36 +284,27 @@ API 和 Worker 使用同一个 Python 镜像，通过 Compose Command 区分角�
 
 ## 10. 分层规则
 
-项目采用单向依赖。下层不能导入上层，跨层副作用必须通过明确的适配器或接口完成。
+项目采用严格的 7 层单向依赖（零越层例外，由 `tests/test_layering.py` AST 守护测试永久锁死）。下层不能导入上层，跨层副作用必须通过端口或 Hook 完成。
 
 ```text
-API
-  -> Services
-  -> Orchestration
-  -> Agents
-  -> Harness
-  -> DB / Queue / Provider
+入口与组合根: app/main.py | app/worker.py | app/bootstrap.py
+  L6 app/api/        (routes / schemas / middleware / security / rate_limit)
+    -> L5 app/services/   (diagnosis / chat / ops)
+      -> L4 app/workflows/  (diagnosis / fast / deep / transitions)
+        -> L3 app/ai/         (llm / runtime / tools / mcp / skills / rag / wiki)
+          -> L2 app/domain/     (incidents / evidence / audit / approvals / chat_memory)
+            -> L1 app/infra/      (postgres / db_helpers / redis / milvus / queue / concurrency / rate_limiter / sync_signal / websearch)
+              -> L0 app/core/       (config / logging / exceptions / ports / severity)
 ```
 
 具体约束如下：
 
-- `app/api/` 只处理 HTTP、鉴权、参数校验、SSE/JSON 转换和异常映射；业务写入由
-  `app/services/` 完成。健康检查可以直接读取基础设施适配器。
-- `app/services/` 负责用户用例和业务流程，不直接依赖 FastAPI 类型或底层 Provider SDK。
-- `app/orchestration/` 负责 Graph 选择、Deep 上下文加载、运行、事件转换和运行后 Hook；
-  不得反向导入 `app.services`，也不得直接写入其它用例拥有的存储。
-- `app/agents/` 负责 Graph、State、Node 和 Agent 行为；节点不得直接读写 Redis、
-  Postgres、Milvus 或文件系统。需要的事实与经验必须由编排层预加载后注入 State。
-- `app/harness/core/`、`app/harness/runtime/`、`app/harness/tools/` 和
-  `app/harness/rag/` 只提供能力、策略和 Provider 适配；不得依赖 API、Services 或
-  Agents。最终的 Agent 工具目录由 `app/agents/tool_catalog.py` 装配。
-- `app/db/` 只负责 Postgres、Redis、Milvus、审批、AgentRun/ToolCall 事实和短期报告缓存等存储适配；
-  不得导入上层模块。
-- `app/queue/` 只负责 Redis Streams、分布式槽位和 Redis 计数；HTTP 429 和 Request
-  解析属于 `app/api/`。
-- `app/common/` 只允许放跨层复用的纯函数，不读取 settings，不进行 IO，不包含业务
-  领域语义。领域工具必须留在其所属模块。
-- `app/main.py` 和 `app/diagnosis_worker.py` 是组合根，可以装配并启动基础设施；
-  其它业务模块不得自行创建跨域全局组件。
-
-兼容性门面可以暂时保留旧导入路径，但必须标记为迁移过渡，不能继续承载业务逻辑。
+- `app/api/routes/` 只处理 HTTP、鉴权、参数校验、SSE/JSON 转换和异常映射；**所有路由（包括 `health.py` 与 `queue.py`）一律通过 `app/services/` 访问底层**，零越层例外。HTTP 中间件、限流、鉴权和 Pydantic DTO 统一收归 `app/api/`。
+- `app/services/` 按 `diagnosis/`、`chat/`、`ops/` 三个业务域组织用例编排，不依赖 `app.api` 或 `fastapi`。
+- `app/workflows/diagnosis/` 负责 Graph 选择、Deep 上下文加载、运行、事件映射（`event_mapper.py`）、受控后台 Wiki 沉淀（`wiki_hooks.py`）和完整审计落库（`audit_runner.py`）；不得反向导入 `app.services`，也不得直接写入 `chat_memory`。
+- `app/workflows/fast/` 与 `app/workflows/deep/` 负责各自图拓扑、状态、专属 Prompt、节点和策略；节点只消费编排层注入的 State，不得直接读写数据库、Redis、Milvus 或 Wiki 文件。
+- `app/ai/` 提供领域无关的 LLM、Runtime（`policy` / `execution_context` / `permissions` / `tool_filter` / `tool_executor` / `react_loop`）、Tools、MCP、Skills、RAG 与 Wiki 引擎，不得依赖 `domain`、`workflows`、`services` 或 `api`。
+- `app/domain/` 按实体组织领域模型、纯规则与持久化仓储（`incidents`、`evidence`、`audit`、`approvals`、`chat_memory`）；只依赖 `app.core` 和 `app.infra`。
+- `app/infra/` 封装底层 Postgres、共享非阻塞 Redis、Milvus、Redis Streams 队列、分布式并发槽、限流计数、版本号同步和联网搜索适配器；并发槽与限流计数复用 `app/infra/redis.py`，不得反向借用 `app/infra/queue.py`。
+- `app/core/` 是最底层纯净底座，仅放配置、日志、异常、跨层端口（`ports.py`）和纯分级函数（`severity.py`），禁止导入任何上层 `app.*` 或 `fastapi`。
+- `app/bootstrap.py` 是 `app/main.py` 与 `app/worker.py` 共享的组合根，统一负责日志初始化、配置校验、端口装配、基础设施启停与后台 Wiki 任务排空。

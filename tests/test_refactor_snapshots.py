@@ -30,8 +30,8 @@ FIXED_POLICY = {
 @contextmanager
 def fixed_policy():
     """固定住这些快照依赖的、从 settings 推导出来的 Harness 开关."""
-    from app.config import settings
-    from app.harness.runtime.agent_harness import AgentHarness
+    from app.core.config import settings
+    from app.ai.runtime.policy import AgentHarness
 
     with ExitStack() as stack:
         for name, value in FIXED_POLICY.items():
@@ -115,7 +115,7 @@ class ConfigSurfaceSnapshotTests(unittest.TestCase):
     DEFAULTS_DIGEST = "74a1f63082b7a3c9"
 
     def test_settings_field_inventory_is_stable(self) -> None:
-        from app.config import Settings
+        from app.core.config import Settings
 
         names = sorted(Settings.model_fields)
         self.assertEqual(len(names), self.FIELD_COUNT)
@@ -126,12 +126,12 @@ class ConfigSurfaceSnapshotTests(unittest.TestCase):
 
 
 class ToolMetaSnapshotTests(unittest.TestCase):
-    """守住 P1-5: 风险集合派生自 TOOL_META, 所以 TOOL_META 不能变."""
+    """守住 TOOL_META 与派生风险集合 (已按架构收口移除 delegate_to_* 三项)."""
 
-    DIGEST = "1c94d32707e22034"
+    DIGEST = "074c57660194f37c"
 
     def test_tool_meta_inventory_is_stable(self) -> None:
-        from app.harness.tools.meta import TOOL_META
+        from app.ai.tools.registry import TOOL_META
 
         lines = []
         for name in sorted(TOOL_META):
@@ -153,8 +153,8 @@ class ToolMetaSnapshotTests(unittest.TestCase):
         self.assertEqual(sha("\n".join(lines)), self.DIGEST)
 
     def test_derived_risk_sets_match_tool_meta(self) -> None:
-        from app.harness.runtime.tool_filter import HIGH_RISK_TOOLS, NOTIFICATION_TOOLS
-        from app.harness.tools.meta import TOOL_META
+        from app.ai.runtime.tool_filter import HIGH_RISK_TOOLS, NOTIFICATION_TOOLS
+        from app.ai.tools.registry import TOOL_META
 
         self.assertEqual(
             HIGH_RISK_TOOLS,
@@ -185,22 +185,22 @@ class PromptSnapshotTests(unittest.TestCase):
     }
 
     def test_fast_and_rag_prompts_are_stable(self) -> None:
-        from app.harness.rag import memory as rag_memory
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.ai.rag import query_transform as rag_memory
+        from app.services.chat import prompts as chat_prompts
+        from app.workflows.fast import prompts as fast_prompts
 
-        h = get_agent_harness()
         with fixed_policy():
             actual = {
                 "skill_router": sha(
                     dumps(
-                        h.build_skill_router_messages(
+                        fast_prompts.build_skill_router_messages(
                             menu="MENU", user_input="INPUT", generic="generic_oncall"
                         )
                     )
                 ),
                 "skill_router_lessons": sha(
                     dumps(
-                        h.build_skill_router_messages(
+                        fast_prompts.build_skill_router_messages(
                             menu="MENU",
                             user_input="INPUT",
                             generic="generic_oncall",
@@ -210,22 +210,22 @@ class PromptSnapshotTests(unittest.TestCase):
                 ),
                 "planner": sha(
                     dumps(
-                        h.build_planner_messages(
+                        fast_prompts.build_planner_messages(
                             user_input="INPUT",
                             skill_display_name="DISPLAY",
                             skill_playbook="PLAYBOOK",
                         )
                     )
                 ),
-                "executor_system": sha(h.executor_system_prompt()),
+                "executor_system": sha(fast_prompts.executor_system_prompt()),
                 "executor_task": sha(
-                    h.build_executor_task_prompt(
+                    fast_prompts.build_executor_task_prompt(
                         plan=["A", "B"], step_index=1, total_steps=2, current_step="A"
                     )
                 ),
                 "replanner": sha(
                     dumps(
-                        h.build_replanner_messages(
+                        fast_prompts.build_replanner_messages(
                             user_input="INPUT",
                             current_time="T",
                             current_skill_line="SKILL",
@@ -240,7 +240,7 @@ class PromptSnapshotTests(unittest.TestCase):
                 ),
                 "report": sha(
                     dumps(
-                        h.build_report_messages(
+                        fast_prompts.build_report_messages(
                             user_input="INPUT",
                             past_steps=[("S1", "R1")],
                             current_time="T",
@@ -248,10 +248,14 @@ class PromptSnapshotTests(unittest.TestCase):
                         )
                     )
                 ),
-                "rag_system_no_tools": sha(h.rag_system_prompt(tools_enabled=False)),
-                "rag_system_tools": sha(h.rag_system_prompt(tools_enabled=True)),
+                "rag_system_no_tools": sha(
+                    chat_prompts.rag_system_prompt(tools_enabled=False)
+                ),
+                "rag_system_tools": sha(
+                    chat_prompts.rag_system_prompt(tools_enabled=True)
+                ),
                 "rag_user": sha(
-                    h.build_rag_user_prompt(
+                    chat_prompts.build_rag_user_prompt(
                         summary="S",
                         diagnosis_context="D",
                         context="C",
@@ -301,7 +305,7 @@ class PromptSnapshotTests(unittest.TestCase):
         它们的 system prompt、user prompt 和 Evidence 结构就是必须在收敛后
         保持不变的契约。取值路径可以随实现调整, 哈希表绝对不要改。
         """
-        from app.agents.deep.specialists import get_spec
+        from app.workflows.deep.specialists import get_spec
 
         actual = {}
         for name in ("log", "metric", "infra", "runbook"):
@@ -323,11 +327,11 @@ class PromptSnapshotTests(unittest.TestCase):
 
     def test_specialist_dispatch_contract_matches_registry(self) -> None:
         """图的 fan-out 顺序与 Evidence source/type 只允许有一个声明处."""
-        from app.agents.deep.nodes.specialist_dispatch import (
+        from app.workflows.deep.nodes.specialist_dispatch import (
             SPECIALIST_NAMES,
             SPECIALISTS,
         )
-        from app.evidence.models import EvidenceSource
+        from app.domain.evidence.models import EvidenceSource
 
         self.assertEqual(
             SPECIALISTS,
@@ -348,7 +352,7 @@ class HarnessPolicySnapshotTests(unittest.TestCase):
     """守住 P2-1: 预算、错误分类、replan 策略从 agent_harness 搬出去."""
 
     def _stats(self, **overrides):
-        from app.harness.runtime.agent_harness import HarnessUsageStats
+        from app.ai.runtime.policy import HarnessUsageStats
 
         base = dict(
             input_tokens=10,
@@ -366,7 +370,7 @@ class HarnessPolicySnapshotTests(unittest.TestCase):
         return HarnessUsageStats(**base)
 
     def test_usage_stats_event_is_stable(self) -> None:
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.ai.runtime.policy import get_agent_harness
 
         event = get_agent_harness().build_usage_stats_event(self._stats())
         self.assertEqual(
@@ -396,7 +400,7 @@ class HarnessPolicySnapshotTests(unittest.TestCase):
         )
 
     def test_budget_evaluation_is_stable(self) -> None:
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.ai.runtime.policy import get_agent_harness
 
         h = get_agent_harness()
         with fixed_policy():
@@ -438,7 +442,7 @@ class HarnessPolicySnapshotTests(unittest.TestCase):
         self.assertTrue(over_event["data"]["exceeded"])
 
     def test_error_classification_is_stable(self) -> None:
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.ai.runtime.policy import get_agent_harness
 
         classify = get_agent_harness().classify_error
         self.assertEqual(classify(TimeoutError("x")), "transient")
@@ -449,25 +453,24 @@ class HarnessPolicySnapshotTests(unittest.TestCase):
         self.assertEqual(classify(RuntimeError("nope")), "unexpected")
 
     def test_replanner_pre_llm_decisions_are_stable(self) -> None:
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.workflows.fast.replan_policy import evaluate_replanner_pre_llm
 
-        h = get_agent_harness()
         with fixed_policy():
-            empty = h.evaluate_replanner_pre_llm({})
-            repeated = h.evaluate_replanner_pre_llm(
+            empty = evaluate_replanner_pre_llm({})
+            repeated = evaluate_replanner_pre_llm(
                 {
                     "plan": ["a"],
                     "past_steps": [("查A", "r"), ("查A", "r"), ("查A", "r")],
                     "iteration": 1,
                 }
             )
-            max_steps = h.evaluate_replanner_pre_llm(
+            max_steps = evaluate_replanner_pre_llm(
                 {"plan": [], "past_steps": [], "iteration": 999}
             )
-            fast_path = h.evaluate_replanner_pre_llm(
+            fast_path = evaluate_replanner_pre_llm(
                 {"plan": ["a", "b", "c"], "past_steps": [("s", "ok")], "iteration": 1}
             )
-            failed_last = h.evaluate_replanner_pre_llm(
+            failed_last = evaluate_replanner_pre_llm(
                 {
                     "plan": ["a", "b", "c"],
                     "past_steps": [("s", "[执行失败] boom")],
@@ -491,42 +494,42 @@ class HarnessPolicySnapshotTests(unittest.TestCase):
         self.assertEqual(failed_last.action, "allow_llm")
 
     def test_hints_and_past_step_formatting_are_stable(self) -> None:
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.ai.runtime.policy import get_agent_harness
+        from app.workflows.fast import prompts as fast_prompts
 
         h = get_agent_harness()
         with fixed_policy():
             self.assertEqual(h.graph_recursion_limit(), 20)
             self.assertEqual(
-                h.build_reroute_quota_hint(reroute_count=99, past_steps_count=5),
+                fast_prompts.build_reroute_quota_hint(reroute_count=99, past_steps_count=5),
                 "⚠ reroute 名额已用完, 不允许再切 Skill, 请继续或收尾。",
             )
             self.assertEqual(
-                h.build_reroute_quota_hint(reroute_count=0, past_steps_count=0),
+                fast_prompts.build_reroute_quota_hint(reroute_count=0, past_steps_count=0),
                 "⚠ 证据不足 (past_steps=0 < 2), 还不允许 reroute。",
             )
             self.assertEqual(
-                h.build_reroute_quota_hint(reroute_count=0, past_steps_count=99),
+                fast_prompts.build_reroute_quota_hint(reroute_count=0, past_steps_count=99),
                 "可以 reroute (剩余 3 次), 但仅限当前 Skill 方向明确不成立时。",
             )
-            self.assertEqual(h.format_past_steps([]), "(暂无已完成的步骤)")
+            self.assertEqual(fast_prompts.format_past_steps([]), "(暂无已完成的步骤)")
             self.assertEqual(
-                h.format_past_steps([("S1", "R1"), ("S2", "R2")]),
+                fast_prompts.format_past_steps([("S1", "R1"), ("S2", "R2")]),
                 "## 步骤 1: S1\nR1\n\n## 步骤 2: S2\nR2",
             )
         self.assertEqual(
-            h.planner_fallback_plan("empty_plan"), ["汇总现有信息, 给出诊断结论"]
+            fast_prompts.planner_fallback_plan("empty_plan"), ["汇总现有信息, 给出诊断结论"]
         )
         self.assertEqual(
-            h.planner_fallback_plan("other"),
+            fast_prompts.planner_fallback_plan("other"),
             ["查询知识库, 寻找类似问题的处理经验", "汇总现有信息, 给出诊断结论"],
         )
 
     def test_rag_and_web_fallbacks_are_stable(self) -> None:
-        from app.harness.runtime.agent_harness import get_agent_harness
+        from app.services.chat import prompts as chat_prompts
 
-        h = get_agent_harness()
-        rag = h.rag_fallback(stage="retrieval", exc=RuntimeError("boom"))
-        web = h.web_fallback(stage="web", exc=RuntimeError("boom"))
+        rag = chat_prompts.rag_fallback(stage="retrieval", exc=RuntimeError("boom"))
+        web = chat_prompts.web_fallback(stage="web", exc=RuntimeError("boom"))
         self.assertEqual(rag["sources"], [])
         self.assertEqual(rag["hits_meta"], [])
         self.assertEqual(
@@ -555,7 +558,7 @@ class RendererSnapshotTests(unittest.TestCase):
     }
 
     def test_deep_report_renderers_are_stable(self) -> None:
-        from app.agents.deep import report_renderer as report
+        from app.workflows.deep import report_renderer as report
 
         actual = {
             "format_evidence": sha(
@@ -591,7 +594,7 @@ class RendererSnapshotTests(unittest.TestCase):
         self.assertEqual(actual, self.DEEP_REPORT)
 
     def test_wiki_text_helpers_are_stable(self) -> None:
-        from app.harness.wiki.text_utils import slug, tokenize
+        from app.ai.wiki.text_utils import slug, tokenize
 
         self.assertEqual(slug("Redis 超时 Alert"), "redis-alert")
         self.assertEqual(
@@ -600,7 +603,7 @@ class RendererSnapshotTests(unittest.TestCase):
         )
 
     def test_content_to_text_is_stable(self) -> None:
-        from app.harness.core.llm_parse import content_to_text
+        from app.ai.llm.parser import content_to_text
 
         self.assertEqual(content_to_text("abc"), "abc")
         self.assertEqual(
@@ -613,7 +616,7 @@ class RendererSnapshotTests(unittest.TestCase):
 
 class RagMemoryCapabilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_rewrite_without_context_returns_original_without_llm(self) -> None:
-        from app.harness.rag import memory as rag_memory
+        from app.ai.rag import query_transform as rag_memory
 
         with mock.patch.object(rag_memory, "get_chat_llm") as get_llm:
             result = await rag_memory.rewrite_question(
@@ -626,7 +629,7 @@ class RagMemoryCapabilityTests(unittest.IsolatedAsyncioTestCase):
         get_llm.assert_not_called()
 
     async def test_rewrite_uses_harness_prompt_and_normalizes_content(self) -> None:
-        from app.harness.rag import memory as rag_memory
+        from app.ai.rag import query_transform as rag_memory
 
         llm = mock.Mock()
         llm.ainvoke = mock.AsyncMock(
@@ -646,7 +649,7 @@ class RagMemoryCapabilityTests(unittest.IsolatedAsyncioTestCase):
         llm.ainvoke.assert_awaited_once()
 
     async def test_summarize_history_returns_bounded_summary(self) -> None:
-        from app.harness.rag import memory as rag_memory
+        from app.ai.rag import query_transform as rag_memory
 
         llm = mock.Mock()
         llm.ainvoke = mock.AsyncMock(
@@ -664,7 +667,7 @@ class RagMemoryCapabilityTests(unittest.IsolatedAsyncioTestCase):
         llm.ainvoke.assert_awaited_once()
 
     async def test_summarize_history_failure_returns_none(self) -> None:
-        from app.harness.rag import memory as rag_memory
+        from app.ai.rag import query_transform as rag_memory
 
         with mock.patch.object(
             rag_memory,
@@ -682,7 +685,7 @@ class RagMemoryCapabilityTests(unittest.IsolatedAsyncioTestCase):
 
 class RagSessionMemoryOrchestrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_compaction_only_persists_after_summary_is_ready(self) -> None:
-        from app.services.rag import memory as session_memory
+        from app.services.chat import compaction as session_memory
 
         messages = [
             {"role": "user", "content": "旧问题"},

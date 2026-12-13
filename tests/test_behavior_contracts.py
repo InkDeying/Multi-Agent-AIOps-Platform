@@ -4,23 +4,23 @@ import asyncio
 import unittest
 from unittest import mock
 
-from app.agents import build_aiops_graph
-from app.agents.deep import build_deep_graph
-from app.agents.deep.nodes.correlation_context import correlation_context_node
-from app.agents.deep.nodes.evidence_plan import evidence_plan_node
-from app.agents.deep.nodes.evidence_reducer import evidence_reducer_node
-from app.agents.deep.nodes.incident_manager import incident_manager_node
-from app.agents.deep.nodes.remediation_planner import remediation_planner_node
-from app.agents.deep.nodes.report import report_node
-from app.harness.runtime.tool_runner import partition_tool_calls
-from app.incidents.models import DiagnosisMode
-from app.orchestration.deep_context import build_deep_context
-from app.orchestration.diagnosis_runner import (
+from app.workflows import build_fast_graph
+from app.workflows.deep import build_deep_graph
+from app.workflows.deep.nodes.correlation_context import correlation_context_node
+from app.workflows.deep.nodes.evidence_plan import evidence_plan_node
+from app.workflows.deep.nodes.evidence_reducer import evidence_reducer_node
+from app.workflows.deep.nodes.incident_manager import incident_manager_node
+from app.workflows.deep.nodes.remediation_planner import remediation_planner_node
+from app.workflows.deep.nodes.report import report_node
+from app.ai.runtime.react_loop import partition_tool_calls
+from app.domain.incidents.models import DiagnosisMode
+from app.workflows.diagnosis.deep_context import build_deep_context
+from app.workflows.diagnosis.runner import (
     _run_report_hook,
     make_event,
     normalize_diagnosis_mode,
 )
-from app.schemas.aiops import DiagnosisRequest
+from app.api.schemas.diagnosis import DiagnosisRequest
 
 
 class DiagnosisContractTests(unittest.TestCase):
@@ -56,7 +56,7 @@ class DiagnosisContractTests(unittest.TestCase):
         )
 
     def test_fast_graph_topology_is_stable(self) -> None:
-        nodes = set(build_aiops_graph().get_graph().nodes)
+        nodes = set(build_fast_graph().get_graph().nodes)
         self.assertTrue(
             {"skill_router", "planner", "executor", "replanner"}.issubset(nodes)
         )
@@ -111,15 +111,15 @@ class DiagnosisContractTests(unittest.TestCase):
         }
         with (
             mock.patch(
-                "app.orchestration.deep_context.incident_repository.get_task",
+                "app.workflows.diagnosis.deep_context.incident_repository.get_task",
                 new=mock.AsyncMock(return_value=task),
             ),
             mock.patch(
-                "app.orchestration.deep_context.incident_repository.get_incident_group",
+                "app.workflows.diagnosis.deep_context.incident_repository.get_incident_group",
                 new=mock.AsyncMock(return_value=group),
             ),
             mock.patch(
-                "app.orchestration.deep_context.recall_block",
+                "app.workflows.diagnosis.deep_context.recall_block",
                 new=mock.AsyncMock(return_value="历史处置经验"),
             ),
         ):
@@ -149,12 +149,12 @@ class DiagnosisContractTests(unittest.TestCase):
 
         repo_root = Path(__file__).resolve().parents[1]
         for relative_path in (
-            "app/agents/deep/nodes/incident_manager.py",
-            "app/agents/deep/nodes/correlation_context.py",
+            "app/workflows/deep/nodes/incident_manager.py",
+            "app/workflows/deep/nodes/correlation_context.py",
         ):
             source = (repo_root / relative_path).read_text(encoding="utf-8")
-            self.assertNotIn("app.incidents.repository", source)
-            self.assertNotIn("app.harness.wiki.store", source)
+            self.assertNotIn("app.domain.incidents.repository", source)
+            self.assertNotIn("app.ai.wiki.store", source)
 
     def test_fast_nodes_do_not_import_persistence_or_wiki(self) -> None:
         """fast 图与 deep 同规则: 节点只消费注入 State, 不读 wiki/持久层。
@@ -165,15 +165,14 @@ class DiagnosisContractTests(unittest.TestCase):
         from pathlib import Path
 
         repo_root = Path(__file__).resolve().parents[1]
-        node_files = sorted((repo_root / "app" / "agents" / "fast").rglob("*.py"))
+        node_files = sorted((repo_root / "app" / "workflows" / "fast").rglob("*.py"))
         self.assertTrue(node_files)  # 目录扫描本身失败要显式红灯
         for path in node_files:
             source = path.read_text(encoding="utf-8")
             for forbidden in (
-                "app.harness.wiki",
-                "app.incidents.repository",
-                "app.db.",
-                "app.queue.",
+                "app.ai.wiki",
+                "app.domain.",
+                "app.infra.",
             ):
                 with self.subTest(
                     path=str(path.relative_to(repo_root)), import_=forbidden

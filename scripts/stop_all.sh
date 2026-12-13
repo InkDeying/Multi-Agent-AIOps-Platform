@@ -24,7 +24,7 @@ fi
 
 # 兜底: 清掉可能残留的 uvicorn / worker 进程
 pkill -f "uvicorn app.main:app" 2>/dev/null || true
-pkill -f "app.diagnosis_worker" 2>/dev/null || true
+pkill -f "app.worker" 2>/dev/null || true
 pkill -f "mcp_servers/.*_server.py" 2>/dev/null || true
 
 if [[ "${1:-}" == "--infra" ]]; then
