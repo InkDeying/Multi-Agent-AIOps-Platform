@@ -183,7 +183,7 @@ def evaluate_permission(
             reason_type="unregistered_tool",
             reason=(
                 f"工具 {tool_name!r} 未在 TOOL_META 登记, 按 fail-closed 策略拦截; "
-                "请先在 app/harness/tools/meta.py 登记安全元数据"
+                "请先在 app/ai/tools/registry.py 登记安全元数据"
             ),
         )
 

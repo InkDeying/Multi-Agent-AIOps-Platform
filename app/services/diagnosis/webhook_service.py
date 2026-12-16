@@ -50,7 +50,7 @@ def format_alert_as_query(alert: Any) -> str:
 
 
 def diagnosis_mode_for(payload: Any, alert: Any) -> DiagnosisMode:
-    """按严重等级或告警数量选择 fast/deep; 分级口径见 app/common/severity.py."""
+    """按严重等级或告警数量选择 fast/deep; 分级口径见 app/core/severity.py."""
     tier = severity_tier(str(alert.labels.get("severity", "")))
     if tier in TIER_DEEP_DIAGNOSIS:
         return DiagnosisMode.DEEP
@@ -60,7 +60,7 @@ def diagnosis_mode_for(payload: Any, alert: Any) -> DiagnosisMode:
 
 
 def priority_for(alert: Any) -> int:
-    """按严重等级映射队列优先级; 分级口径见 app/common/severity.py."""
+    """按严重等级映射队列优先级; 分级口径见 app/core/severity.py."""
     tier = severity_tier(str(alert.labels.get("severity", "")))
     return PRIORITY_FOR_TIER[tier]
 

@@ -103,7 +103,7 @@ class MCPClientManager:
             raise
 
         # 逐 server 加载 (单点失败不影响其它), 单次失败重试一次
-        # 重试目的: run.ps1 用 TCP 端口判 ready, 但 uvicorn 先 bind 后初始化
+        # 重试目的: 启动脚本用 TCP 端口判 ready, 但 uvicorn 先 bind 后初始化
         # FastMCP 路由, 偶尔 handshake 撞上 warmup, 短暂 sleep 即可恢复.
         all_tools: List[BaseTool] = []
         failed: List[str] = []

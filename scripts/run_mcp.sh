@@ -14,10 +14,17 @@ mkdir -p logs .run
 servers=(
   "system:mcp_servers/system_server.py:9105"
   "websearch:mcp_servers/websearch_server.py:9106"
-  "winlog:mcp_servers/winlog_server.py:9108"
   "network:mcp_servers/network_server.py:9109"
   "docker:mcp_servers/docker_server.py:9111"
 )
+case "$(uname -s 2>/dev/null || echo unknown)" in
+  MINGW*|MSYS*|CYGWIN*)
+    servers+=("winlog:mcp_servers/winlog_server.py:9108")
+    ;;
+  *)
+    echo "[run_mcp] skip winlog (Windows-only MCP server)"
+    ;;
+esac
 
 for spec in "${servers[@]}"; do
   IFS=":" read -r name script port <<< "$spec"

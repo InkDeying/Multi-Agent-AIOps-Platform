@@ -6,8 +6,7 @@
 
   log_agent —— 日志/告警模式检索
     检索的是日志模板、告警规则和 SOP, **不直接读原始日志后端**。默认公开语料含
-    Prometheus 告警规则和 OnCall SOP; 可用 scripts/convert_log_templates.py 额外
-    导入 loghub 模板。
+    Prometheus 告警规则和 OnCall SOP。
     TODO: 接 Loki / Elasticsearch 等真日志后端。
 
   metric_agent —— 资源指标

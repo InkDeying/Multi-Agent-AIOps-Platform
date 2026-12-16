@@ -1,20 +1,21 @@
 """Milvus 存储适配器与连接管理.
 
 职责划分:
-  - 本模块: 底层连接管理 + 健康检查 + Collection 元数据管理, 以及唯一的
-    "MilvusClient 内部 alias 注册进 ORM 连接表" 入口 (``connect_orm_alias``);
-  - harness/rag/vector_store.py: 高层向量操作 (用 langchain_milvus.Milvus 包装);
-  - harness/rag/retrieval.py: Parent-Child context 构造与 RAG 检索编排.
+  - 本模块: 基于 PyMilvus ``MilvusClient`` 的底层连接管理、健康检查与 Collection
+    查询/删除原语, 以及供 ``langchain-milvus<0.4`` 使用的唯一 ORM alias 桥接入口
+    (``connect_orm_alias``);
+  - app/ai/rag/vector_store.py: 高层向量操作 (用 langchain_milvus.Milvus 包装);
+  - app/ai/rag/retrieval.py: Parent-Child context 构造与 RAG 检索编排.
 
 为什么分两层?
-  - 底层用 pymilvus, 提供精细控制 (健康检查、维度校验、强制重建)
+  - 底层用 pymilvus MilvusClient, 提供精细控制 (健康检查、元数据查询、按表达式删除)
   - 高层用 langchain_milvus, 与 LangChain 生态无缝衔接 (RAG / Retriever)
 """
 
 from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
-from pymilvus import Collection, MilvusClient, MilvusException, connections, utility
+from pymilvus import MilvusClient, MilvusException
 
 from app.core.config import settings
 from app.core.exceptions import VectorStoreError
@@ -32,34 +33,22 @@ def connect_orm_alias() -> Tuple[Any, str]:
     """新建 MilvusClient, 并把它内部的 alias 注册进 pymilvus ORM 连接表.
 
     背景: langchain_milvus 0.3+ 走 MilvusClient (新 API), 但它的
-    ``_extract_fields()`` 内部又用 ``pymilvus.orm.Collection`` (旧 API)。
+    ``_extract_fields()`` 内部仍调用 ``pymilvus.orm.Collection`` (旧 API)。
     两套 API 各有一份连接注册表, 不打通就会抛 ConnectionNotExistException。
 
-    这段桥接原先在 ``vector_store.get_vector_store`` 和
-    ``hybrid_retriever._load_all_chunks_from_milvus`` 各写了一遍, 现在只此一处。
+    仅在 ``app/ai/rag/vector_store.py`` 初始化 LangChain Milvus 时调用。
 
     Returns:
         (client, alias): client 可直接用于新 API 调用, alias 用于 ORM Collection。
     """
+    from pymilvus import connections
+
     uri = milvus_uri()
     client = MilvusClient(uri=uri)
     alias = client._using
     if alias not in [c[0] for c in connections.list_connections()]:
         connections.connect(alias=alias, uri=uri)
     return client, alias
-
-
-def get_collection(
-    name: Optional[str] = None,
-    *,
-    load: bool = False,
-) -> Collection:
-    """获取 ORM Collection，统一处理 MilvusClient/ORM alias 桥接。"""
-    _, alias = connect_orm_alias()
-    collection = Collection(name or settings.milvus_collection, using=alias)
-    if load:
-        collection.load()
-    return collection
 
 
 def query_collection(
@@ -69,11 +58,14 @@ def query_collection(
     limit: int = _CHUNK_QUERY_LIMIT,
     name: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """执行 Collection 查询，隐藏底层 ORM 连接细节。"""
-    collection = get_collection(name, load=True)
+    """执行 Collection 查询 (基于 MilvusClient, 避免旧 ORM 弃用告警)."""
+    col = name or settings.milvus_collection
+    client = milvus_manager.get_client()
+    client.load_collection(collection_name=col)
     return list(
-        collection.query(
-            expr=expr,
+        client.query(
+            collection_name=col,
+            filter=expr,
             output_fields=output_fields,
             limit=limit,
         )
@@ -81,19 +73,20 @@ def query_collection(
 
 
 def delete_collection_expr(expr: str, *, name: Optional[str] = None) -> None:
-    """按表达式删除 Collection 记录并 flush。"""
-    collection = get_collection(name)
-    collection.delete(expr=expr)
-    collection.flush()
+    """按表达式删除 Collection 记录并 flush (基于 MilvusClient)."""
+    col = name or settings.milvus_collection
+    client = milvus_manager.get_client()
+    client.delete(collection_name=col, filter=expr)
+    client.flush(collection_name=col)
 
 
 class MilvusManager:
-    """Milvus 连接管理器 (单例).
+    """Milvus 连接管理器 (单例, 基于 MilvusClient).
 
     通过 lifespan 钩子在应用启动时 connect(), 关闭时 disconnect().
 
     Examples:
-        # main.py lifespan
+        # bootstrap.py
         milvus_manager.connect()
         ...
         milvus_manager.disconnect()
@@ -103,16 +96,26 @@ class MilvusManager:
             raise ServiceError("Milvus down")
     """
 
-    DEFAULT_ALIAS = "default"
-
     def __init__(self) -> None:
+        self._client: Optional[MilvusClient] = None
         self._connected = False
+
+    def _open_client(self) -> MilvusClient:
+        timeout = settings.milvus_timeout_ms / 1000
+        return MilvusClient(uri=milvus_uri(), timeout=timeout)
+
+    def get_client(self) -> MilvusClient:
+        """获取活跃的 MilvusClient; 未显式 connect() 时懒初始化."""
+        if self._client is None:
+            self._client = self._open_client()
+            self._connected = True
+        return self._client
 
     # ==================== 连接管理 ====================
 
     def connect(self) -> None:
         """建立 Milvus 连接 (幂等)."""
-        if self._connected:
+        if self._connected and self._client is not None:
             logger.debug("Milvus 已连接, 跳过")
             return
 
@@ -122,21 +125,20 @@ class MilvusManager:
 
         logger.info(f"连接 Milvus: {host}:{port} (timeout={timeout}s)")
         try:
-            connections.connect(
-                alias=self.DEFAULT_ALIAS,
-                host=host,
-                port=str(port),
-                timeout=timeout,
-            )
+            client = self._open_client()
+            collections = client.list_collections()
+            self._client = client
             self._connected = True
-            logger.info(f"Milvus 连接成功 | 已有 collections: {self.list_collections()}")
+            logger.info(f"Milvus 连接成功 | 已有 collections: {collections}")
         except MilvusException as e:
+            self._client = None
             self._connected = False
             raise VectorStoreError(
                 f"Milvus 连接失败 ({host}:{port}): {e}",
                 detail={"host": host, "port": port},
             ) from e
         except Exception as e:
+            self._client = None
             self._connected = False
             raise VectorStoreError(
                 f"Milvus 连接异常: {e}",
@@ -145,15 +147,18 @@ class MilvusManager:
 
     def disconnect(self) -> None:
         """断开连接 (幂等)."""
-        if not self._connected:
+        if not self._connected and self._client is None:
+            return
+        client = self._client
+        self._client = None
+        self._connected = False
+        if client is None:
             return
         try:
-            connections.disconnect(self.DEFAULT_ALIAS)
+            client.close()
             logger.info("Milvus 连接已断开")
         except Exception as e:
             logger.warning(f"断开 Milvus 失败 (忽略): {e}")
-        finally:
-            self._connected = False
 
     # ==================== 健康检查 ====================
 
@@ -163,12 +168,11 @@ class MilvusManager:
         Returns:
             bool: True = 连接活跃, False = 不可用
         """
-        if not self._connected:
+        if not self._connected or self._client is None:
             return False
         try:
-            # 试着获取连接地址, 失败说明连接已掉
-            addr = connections.get_connection_addr(self.DEFAULT_ALIAS)
-            return bool(addr)
+            self._client.list_collections()
+            return True
         except Exception as e:
             logger.warning(f"Milvus health check 失败: {e}")
             return False
@@ -181,10 +185,10 @@ class MilvusManager:
 
     def list_collections(self) -> List[str]:
         """列出所有 collection."""
-        if not self._connected:
+        if not self._connected or self._client is None:
             return []
         try:
-            return utility.list_collections(using=self.DEFAULT_ALIAS)
+            return list(self._client.list_collections())
         except Exception as e:
             logger.warning(f"list_collections 失败: {e}")
             return []
@@ -193,7 +197,7 @@ class MilvusManager:
         """检查 collection 是否存在."""
         col = name or settings.milvus_collection
         try:
-            return utility.has_collection(collection_name=col, using=self.DEFAULT_ALIAS)
+            return bool(self.get_client().has_collection(collection_name=col))
         except Exception as e:
             logger.warning(f"has_collection({col}) 失败: {e}")
             return False
@@ -206,7 +210,7 @@ class MilvusManager:
         """
         col = name or settings.milvus_collection
         try:
-            utility.drop_collection(col, using=self.DEFAULT_ALIAS)
+            self.get_client().drop_collection(collection_name=col)
             logger.warning(f"已删除 collection: {col}")
         except Exception as e:
             raise VectorStoreError(f"删除 collection 失败: {e}") from e
@@ -215,6 +219,7 @@ class MilvusManager:
 # ============================================================
 # 知识库 collection 的元数据原语 (文档管理用)
 # ============================================================
+
 
 def expr_literal(value: str) -> str:
     """把任意字符串转成安全的 Milvus 表达式字面量 (双引号包裹).
@@ -231,7 +236,6 @@ def expr_literal(value: str) -> str:
 def count_chunks_by_source(collection: Optional[str] = None) -> Dict[str, int]:
     """按 source 聚合各文档的 chunk 数 (source -> chunk_count).
 
-    走 ORM Collection (default alias, 由 milvus_manager.connect 注册)。
     查询失败返回空 dict, 调用方按"无文档"处理。
     """
     name = collection or settings.milvus_collection

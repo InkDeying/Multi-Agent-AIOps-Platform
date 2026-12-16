@@ -1,7 +1,7 @@
 """Skill 查询接口的请求/响应模型.
 
-与 app/schemas/document.py 同一模式: API 层只做 HTTP 与异常映射,
-模型定义集中在 schemas, 业务逻辑在 app/services/skill_service.py。
+与 app/api/schemas/document.py 同一模式: API 层只做 HTTP 与异常映射,
+模型定义集中在 schemas, 业务逻辑在 app/services/ops/skill_service.py。
 """
 
 from __future__ import annotations

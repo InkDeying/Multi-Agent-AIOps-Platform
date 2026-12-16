@@ -52,14 +52,6 @@ class BadRequestError(AppException):
     message = "请求参数错误"
 
 
-class NotFoundError(AppException):
-    """资源不存在."""
-
-    status_code = 404
-    code = "NOT_FOUND"
-    message = "资源不存在"
-
-
 class UnsupportedFileTypeError(BadRequestError):
     """不支持的文件类型."""
 

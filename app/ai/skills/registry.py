@@ -1,7 +1,7 @@
 """SkillRegistry: 启动时扫描 definitions/, 加载所有 SKILL.md, 全局单例.
 
 设计:
-  - 文件布局: app/harness/skills/definitions/<skill_name>/SKILL.md
+  - 文件布局: app/ai/skills/definitions/<skill_name>/SKILL.md
   - 进程级 lru_cache 单例 (启动时加载一次, 后续从内存取)
   - 强制要求兜底 Skill `generic_oncall` 存在, 保证 Router 永远有 fallback
 """
@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.ai.skills.loader import SkillLoadError, load_skill_from_file
 from app.ai.skills.models import Skill
 
-# Skill 定义目录: app/harness/skills/definitions/<skill_name>/SKILL.md
+# Skill 定义目录: app/ai/skills/definitions/<skill_name>/SKILL.md
 _DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
 # 兜底 Skill 名: Router 选不出来时使用
@@ -57,7 +57,7 @@ class SkillRegistry:
         if generic is None:
             raise RuntimeError(
                 f"兜底 Skill {GENERIC_SKILL_NAME!r} 缺失, "
-                f"请确认 app/harness/skills/definitions/{GENERIC_SKILL_NAME}/SKILL.md 存在"
+                f"请确认 app/ai/skills/definitions/{GENERIC_SKILL_NAME}/SKILL.md 存在"
             )
         return generic
 

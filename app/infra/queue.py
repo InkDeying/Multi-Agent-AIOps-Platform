@@ -14,7 +14,7 @@ PRIORITY_LEVELS = ["critical", "high", "normal", "low"]
 
 
 def level_for_severity(severity: str) -> str:
-    """把告警 severity 映射到队列优先级 level; 分级口径见 app/common/severity.py."""
+    """把告警 severity 映射到队列优先级 level; 分级口径见 app/core/severity.py."""
     from app.core.severity import LEVEL_FOR_TIER, severity_tier
 
     return LEVEL_FOR_TIER[severity_tier(severity)]

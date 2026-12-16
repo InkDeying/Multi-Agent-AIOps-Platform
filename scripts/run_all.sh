@@ -32,6 +32,10 @@ if [[ "${SKIP_INFRA:-0}" != "1" ]]; then
     if docker compose exec -T redis redis-cli ping >/dev/null 2>&1; then break; fi
     sleep 1
   done
+  for _ in $(seq 1 30); do
+    if docker compose exec -T postgres pg_isready >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
 fi
 
 # 2) MCP 工具服务。必须在 API 之前启动, 因为 API lifespan 只在启动时加载 MCP 工具。
@@ -39,7 +43,11 @@ if [[ "${SKIP_MCP:-0}" != "1" ]]; then
   echo "[run_all] 启动 MCP 工具服务..."
   PYTHON="$PYTHON" bash scripts/run_mcp.sh
   echo "[run_all] 等待 MCP 端口就绪..."
-  for port in 9105 9106 9108 9109 9111; do
+  mcp_ports=(9105 9106 9109 9111)
+  case "$(uname -s 2>/dev/null || echo unknown)" in
+    MINGW*|MSYS*|CYGWIN*) mcp_ports+=(9108) ;;
+  esac
+  for port in "${mcp_ports[@]}"; do
     for _ in $(seq 1 20); do
       if nc -z 127.0.0.1 "$port" >/dev/null 2>&1; then break; fi
       sleep 0.5

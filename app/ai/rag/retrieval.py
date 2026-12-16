@@ -1,7 +1,7 @@
 """知识库检索: Parent-Child RAG。
 
-中性原语层 (app/harness/rag/): 只依赖 config + core.vector_store。tools/knowledge_tool 和
-services/rag_service 都从这里取, 避免 tools 反向 import services 的反向依赖。
+中性原语层 (app/ai/rag/): 只依赖 core + vector_store。tools/knowledge 和
+services/chat 都从这里取, 避免下层反向 import 上层。
 
 Parent-Child 流程:
   1. advanced_search 在 Milvus 上找最相似的 child 小块 (top_k 多取一些, 给去重留余量)
@@ -9,7 +9,7 @@ Parent-Child 流程:
   3. 用 parent_content 拼 context 返回 (而不是 child page_content) → LLM 拿到完整段落
 
 为什么这么做: child 小利于 embedding 命中, parent 大利于 LLM 推理。
-参考腾讯 WeKnora 的 parent-child chunking 设计 (app/harness/rag/splitter.py)。
+参考腾讯 WeKnora 的 parent-child chunking 设计 (app/ai/rag/splitter.py)。
 """
 
 from typing import Any

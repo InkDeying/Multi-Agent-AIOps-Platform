@@ -127,9 +127,7 @@ python scripts/ingest_kb_corpus.py --dry-run
 python scripts/ingest_kb_corpus.py --reset --batch 8
 ```
 
-默认公开语料包含 954 条 Prometheus 告警文档和通用/Redis/MySQL OnCall SOP。
-`scripts/convert_log_templates.py` 可从用户自行准备的 loghub-2.0 数据生成额外日志模板；
-默认仓库不包含这些模板。
+默认公开语料包含 954 条 Prometheus 告警文档、通用/Redis/MySQL OnCall SOP 和评测 Runbook。
 
 ### 6. 启动应用
 
@@ -160,8 +158,7 @@ Windows 也可以使用容器基础设施加本地 Python 进程：
 .\scripts\stop_all.ps1
 ```
 
-追加 `-Infra` 才会同时执行 `docker compose down`；默认不会删除 Docker 数据卷。根目录
-`run.ps1` 是本地兼容入口，不会启动完整的 Postgres/后台 Worker 拓扑。
+追加 `-Infra` 才会同时执行 `docker compose down`；默认不会删除 Docker 数据卷。
 
 停止服务：
 

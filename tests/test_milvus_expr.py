@@ -9,8 +9,17 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
-from app.infra.milvus import expr_literal
+from app.infra import milvus as milvus_mod
+from app.infra.milvus import (
+    MilvusManager,
+    count_chunks_by_source,
+    delete_chunks_by_source,
+    delete_collection_expr,
+    expr_literal,
+    query_collection,
+)
 
 
 class ExprLiteralTests(unittest.TestCase):
@@ -43,6 +52,75 @@ class ExprLiteralTests(unittest.TestCase):
 
     def test_empty_and_non_str_inputs(self) -> None:
         self.assertEqual(expr_literal(""), '""')
+
+
+class MilvusClientAdapterTests(unittest.TestCase):
+    def test_manager_lifecycle_uses_milvus_client(self) -> None:
+        fake_client = mock.MagicMock()
+        fake_client.list_collections.return_value = ["multi_agent_kb"]
+        fake_client.has_collection.return_value = True
+
+        mgr = MilvusManager()
+        with mock.patch.object(mgr, "_open_client", return_value=fake_client):
+            self.assertFalse(mgr.is_alive())
+            mgr.connect()
+            self.assertTrue(mgr.is_connected)
+            self.assertTrue(mgr.is_alive())
+            self.assertEqual(mgr.list_collections(), ["multi_agent_kb"])
+            self.assertTrue(mgr.has_collection("multi_agent_kb"))
+            mgr.drop_collection("multi_agent_kb")
+            fake_client.drop_collection.assert_called_once_with(
+                collection_name="multi_agent_kb"
+            )
+            mgr.disconnect()
+            fake_client.close.assert_called_once()
+            self.assertFalse(mgr.is_connected)
+            self.assertFalse(mgr.is_alive())
+
+    def test_query_and_delete_helpers_delegate_to_milvus_client(self) -> None:
+        fake_client = mock.MagicMock()
+        fake_client.query.side_effect = [
+            [{"source": "a.md"}, {"source": "a.md"}, {"source": "b.md"}],
+            [{"pk": 10}, {"pk": 11}],
+        ]
+
+        with mock.patch.object(
+            milvus_mod.milvus_manager, "get_client", return_value=fake_client
+        ):
+            counts = count_chunks_by_source("kb_test")
+            self.assertEqual(counts, {"a.md": 2, "b.md": 1})
+
+            deleted = delete_chunks_by_source('a"b.md', collection="kb_test")
+            self.assertEqual(deleted, 2)
+
+        fake_client.load_collection.assert_called_with(collection_name="kb_test")
+        fake_client.delete.assert_called_once_with(
+            collection_name="kb_test", filter="pk in [10, 11]"
+        )
+        fake_client.flush.assert_called_once_with(collection_name="kb_test")
+
+    def test_direct_query_and_delete_collection_expr(self) -> None:
+        fake_client = mock.MagicMock()
+        fake_client.query.return_value = [{"pk": 1}]
+        with mock.patch.object(
+            milvus_mod.milvus_manager, "get_client", return_value=fake_client
+        ):
+            rows = query_collection(
+                expr="pk >= 0", output_fields=["pk"], limit=5, name="col1"
+            )
+            self.assertEqual(rows, [{"pk": 1}])
+            delete_collection_expr("pk in [1]", name="col1")
+
+        fake_client.query.assert_called_once_with(
+            collection_name="col1",
+            filter="pk >= 0",
+            output_fields=["pk"],
+            limit=5,
+        )
+        fake_client.delete.assert_called_once_with(
+            collection_name="col1", filter="pk in [1]"
+        )
+        fake_client.flush.assert_called_once_with(collection_name="col1")
 
 
 if __name__ == "__main__":

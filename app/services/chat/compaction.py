@@ -12,9 +12,6 @@ from app.core.config import settings
 from app.ai.rag.query_transform import summarize_history
 import app.domain.chat_memory.store as session_store
 
-# 兼容现有服务层测试和旧调用方；实际实现已经位于 app/db。
-chat_memory = session_store
-
 
 async def compact_if_needed(session_id: str) -> None:
     """超过 max_messages 时, 把较早消息合并进 summary."""

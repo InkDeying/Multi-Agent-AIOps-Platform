@@ -15,7 +15,7 @@ from app.api import rate_limit
 from app.api.security import require_webhook_api_key
 from app.core.config import settings
 from app.api.schemas.webhook import AlertmanagerAlert, AlertmanagerPayload  # noqa: F401
-from app.services.diagnosis import incident_service, webhook_service
+from app.services.diagnosis import webhook_service
 
 router = APIRouter(prefix="/webhook", tags=["webhook"])
 
@@ -71,24 +71,3 @@ async def alertmanager_webhook(
     if result.get("failed"):
         return JSONResponse(status_code=503, content=result)
     return result
-
-
-@router.get(
-    "/history",
-    summary="Recent diagnosis tasks",
-    description="Compatibility endpoint: returns recent queued/processed diagnosis tasks.",
-)
-async def get_history(limit: int = 20) -> dict[str, Any]:
-    return await incident_service.list_tasks(limit=limit)
-
-
-@router.delete(
-    "/history",
-    summary="Legacy no-op",
-    description="The new pipeline stores task history in Postgres; destructive clearing is disabled.",
-)
-async def clear_history() -> dict[str, Any]:
-    return {
-        "status": "disabled",
-        "message": "Incident history is stored in Postgres and is not cleared by this endpoint.",
-    }

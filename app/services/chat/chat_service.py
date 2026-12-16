@@ -32,9 +32,6 @@ from app.services.chat.stream_runner import (
 )
 from app.services.chat.web_context import build_web_context
 
-# 兼容旧内部导入名
-_select_rag_tools = select_rag_tools
-
 
 async def stream_chat(
     question: str,

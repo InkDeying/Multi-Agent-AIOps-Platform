@@ -11,9 +11,9 @@ LangGraph graph.astream() 只产出节点级事件, Executor 内部 LLM 的 toke
   - diagnosis_runner 主循环 merge 自己的 "node event" 和 queue 里的 "token event",
     统一 yield 给 SSE.
 
-为什么放 app/harness/runtime/ 而不是 app/agents/:
-  本质是底层"事件总线"工具, 与 transitions / agent_harness 同层。原先放 agents/
-  会和 runtime/tool_runner.py 互相 import, 形成 runtime <-> agents 真循环。
+为什么放 app/ai/runtime/ 而不是 app/workflows/:
+  本质是底层"事件总线"工具, 与 policy / react_loop 同层。原先放 workflows/
+  会和 runtime/tool_executor.py 互相 import, 形成 runtime <-> workflows 真循环。
 """
 
 from __future__ import annotations

@@ -136,8 +136,8 @@ external-skills/
 
 ## 工具与权限边界
 
-每个 Skill 的 `allowed_tools` 会进入 `app/harness/runtime/tool_filter.py` 与
-`app/harness/runtime/permissions.py` 的联合判定：
+每个 Skill 的 `allowed_tools` 会进入 `app/ai/runtime/tool_filter.py` 与
+`app/ai/runtime/permissions.py` 的联合判定：
 
 - 写入、通知和高风险工具必须显式出现在 `allowed_tools` 中，否则不会暴露给 Agent
 - 已登记为只读的工具可以按运行时策略补充，避免 Skill 漏配查询工具后只能猜测

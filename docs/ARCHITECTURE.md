@@ -189,8 +189,6 @@ RAG Chat 会话消息和跨 session 的 AIOps 诊断报告缓存统一位于
 Worker 不传该 Hook，`workflows/diagnosis/runner.py` 不再直接写 RAG Chat 存储。
 
 默认公开语料包括 954 条 Prometheus 告警文档、通用/Redis/MySQL SOP 和评测 Runbook。
-`scripts/convert_log_templates.py` 可以从用户提供的 loghub-2.0 数据额外生成日志模板，但这些模板
-不随默认公开仓库分发。
 
 检索结果和指标依赖当前语料、Embedding、Milvus Collection、Reranker、模型和运行环境。
 历史结果只能作为对应配置的证据，不能视为所有部署的保证。
@@ -262,7 +260,6 @@ API 和 Worker 使用同一个 Python 镜像，通过 Compose Command 区分角�
   数据库、MCP 或端到端链路。
 - 进程内 BM25 索引与 SkillRegistry 通过 `app/infra/sync_signal.py` 的 Redis 版本号实现多进程懒同步，
   仍适用于中小规模语料（超 10 万 chunks 仍需外置搜索引擎）。
-- 根目录 Windows `run.ps1` 已标记弃用（旧版兼容入口）；完整部署应使用 Compose `app` Profile 或 `scripts/run_all.ps1`。
 - LogAgent 默认只检索知识库，不连接真实日志后端。
 - CORS 默认不注册（仅同源）；跨源需求通过 `CORS_ALLOW_ORIGINS` 显式开启，`*`
   恢复旧的允许全部来源行为，仅建议本地调试使用。

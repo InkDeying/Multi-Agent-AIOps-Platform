@@ -2,7 +2,7 @@
 
 背景: 分级令牌集曾在 webhook_service (模式/优先级) 和 redis_streams (队列
 level) 三处独立定义且已漂移 (severity=p1 在两处落不同档位)。现在全部从
-app/common/severity.py 推导, 本测试守住三处口径不再分叉。
+app/core/severity.py 推导, 本测试守住三处口径不再分叉。
 """
 
 from __future__ import annotations

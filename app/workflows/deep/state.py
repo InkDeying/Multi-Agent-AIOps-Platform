@@ -6,7 +6,7 @@
   - Annotated[List, operator.add] = 累加 (并行专业 Agent 并发写 evidences 靠它做并发安全归并)。
 
 注意: 本文件**不要**加 `from __future__ import annotations` —— 否则 Annotated 元数据会被
-字符串化, LangGraph 读不到 operator.add reducer。这与 app/agents/fast/state.py 的处理一致。
+字符串化, LangGraph 读不到 operator.add reducer。这与 app/workflows/fast/state.py 的处理一致。
 
 设计取舍:
   - 专业 Agent 是"一次性、隔离上下文、只回 Evidence(=summary)"的节点,

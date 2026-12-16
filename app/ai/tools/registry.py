@@ -366,6 +366,6 @@ def warn_unregistered_tools(tool_names: list[str]) -> list[str]:
     if missing:
         logger.warning(
             f"[ToolMeta] 以下工具未在 TOOL_META 登记, 将按保守默认 (非只读 / 不可并发) 处理: "
-            f"{sorted(missing)}. 请在 app/harness/tools/meta.py 补登记, 否则会影响并行编排和 PermissionMode 决策."
+            f"{sorted(missing)}. 请在 app/ai/tools/registry.py 补登记, 否则会影响并行编排和 PermissionMode 决策."
         )
     return missing

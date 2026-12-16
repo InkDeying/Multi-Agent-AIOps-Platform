@@ -1,6 +1,6 @@
 """Redis 连接原语与共享非阻塞客户端生命周期.
 
-和 ``app/db/postgres.py`` 对称:
+和 ``app/infra/postgres.py`` 对称:
   - ``open_client``: 底层建连原语, 不做任何降级决策; 供需要独立阻塞超时的
     ``app.infra.queue`` 使用;
   - ``get_shared_redis_client`` / ``close_shared_redis``: 进程级共享异步客户端,

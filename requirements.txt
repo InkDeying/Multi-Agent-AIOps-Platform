@@ -9,7 +9,6 @@ fastapi>=0.115.0,<1.0.0
 uvicorn[standard]>=0.32.0
 sse-starlette>=2.1.0
 python-multipart>=0.0.9
-aiofiles>=24.1.0
 
 # ---------- LangChain v1.x 全家桶 ----------
 # v1 重大变化:
@@ -23,7 +22,6 @@ langchain-text-splitters>=1.1.0,<2.0.0
 
 # ---------- LangGraph (已经在 v1 了) ----------
 langgraph>=1.0.0,<2.0.0
-langgraph-checkpoint>=3.0.0
 
 # ---------- 向量数据库 ----------
 pymilvus>=2.4.0
@@ -51,14 +49,12 @@ loguru>=0.7.2
 httpx>=0.27.0
 numpy>=1.26.0
 psutil>=5.9.0
-markdown-it-py>=3.0.0
 tiktoken>=0.7.0
 PyYAML>=6.0  # SKILL.md frontmatter 解析
 redis>=5.0.0
-rank-bm25
 asyncpg>=0.29.0
 
-# ---------- 评测 (可选, 仅 scripts/eval_ragas.py 用) ----------
+# ---------- 评测 (可选, 供 benchmark/run_benchmark.py ragas 模式用) ----------
 # Ragas 评 RAG 路径的 faithfulness / answer_relevancy / context_precision/recall.
 # 需要老版 langchain-community (Ragas 0.4.x 内部仍 import 已 sunset 的 vertexai 路径).
 ragas>=0.4.0

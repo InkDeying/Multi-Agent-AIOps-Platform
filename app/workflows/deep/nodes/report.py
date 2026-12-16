@@ -1,7 +1,7 @@
 """ReportAgent 节点 —— 渲染 deep 图的最终报告并写入 ``response`` 触发图 END。
 
 报告不再调用 LLM；RCAJudge 已经完成判断，Report 只负责稳定格式化。
-排版逻辑在 ``app/agents/deep/report_renderer.py``，本节点只做:
+排版逻辑在 ``app/workflows/deep/report_renderer.py``，本节点只做:
 读 state → 渲染 → 打日志 → 返回更新。
 
 报告缓存等副作用由调用方通过 orchestration runner 的 Hook 注入，本节点不落库。

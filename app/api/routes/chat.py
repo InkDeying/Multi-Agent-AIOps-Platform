@@ -59,9 +59,6 @@ async def chat_stream(req: ChatRequest, request: Request) -> EventSourceResponse
                 web_search=req.web_search,
                 mcp_tools=req.mcp_tools,
             ):
-                # 向后兼容: 若底层 yield 的是字符串, 默认当 token 包装
-                if isinstance(event, str):
-                    event = {"type": "token", "content": event}
                 yield {
                     "event": "message",
                     "data": json.dumps(event, ensure_ascii=False),

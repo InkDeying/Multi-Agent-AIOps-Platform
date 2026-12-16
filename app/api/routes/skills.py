@@ -10,7 +10,7 @@ POST /api/v1/skills/reload
   -> 重载 SkillRegistry (需 ADMIN_TOKEN)
 
 列表接口不返回 playbook 全文, 避免响应体过大.
-模型在 app/schemas/skill.py, registry 访问在 app/services/skill_service.py.
+模型在 app/api/schemas/skill.py, registry 访问在 app/services/ops/skill_service.py.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -34,7 +34,7 @@ router = APIRouter(prefix="/skills", tags=["skills"])
     summary="列出全部已注册 Skill",
     description=(
         "返回当前 SkillRegistry 中已加载的全部 Skill 元信息 (不含 playbook 全文).\n\n"
-        "Skill 会从内置 `app/harness/skills/definitions/**/SKILL.md` 和可选 `SKILLS_EXTERNAL_DIRS` 加载."
+        "Skill 会从内置 `app/ai/skills/definitions/**/SKILL.md` 和可选 `SKILLS_EXTERNAL_DIRS` 加载."
     ),
 )
 async def list_skills() -> ApiResponse[SkillListData]:
