@@ -138,6 +138,15 @@ async def prom_query(promql: str) -> str:
         return _error_md(f"prom_query({promql})", exc)
 
 
+async def query_range_data(promql: str, start: int, end: int, step: int) -> dict:
+    """保留原始标签与时间戳，供已授权的定向查询在格式化前核验。"""
+    if not settings.prometheus_url:
+        raise RuntimeError("Prometheus 未配置")
+    return await _http_get(
+        "/api/v1/query_range", {"query": promql, "start": start, "end": end, "step": step}
+    )
+
+
 @tool
 async def prom_query_range(promql: str, lookback_seconds: int = 600, step_seconds: int = 30) -> str:
     """对 Prometheus 执行 range query (`/api/v1/query_range`), 看一段时间的趋势.
@@ -157,10 +166,7 @@ async def prom_query_range(promql: str, lookback_seconds: int = 600, step_second
         end = int(time.time())
         start = end - max(60, int(lookback_seconds))
         step = max(5, int(step_seconds))
-        data = await _http_get(
-            "/api/v1/query_range",
-            {"query": promql, "start": start, "end": end, "step": step},
-        )
+        data = await query_range_data(promql, start, end, step)
         result = data.get("result") or []
         head = (
             f"## PromQL range: `{promql}`\n"

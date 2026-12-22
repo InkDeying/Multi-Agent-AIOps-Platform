@@ -53,7 +53,8 @@ PERMISSION_DENIED = "permission_denied"
 
 # === Deep Diagnosis (多专家并行取证图) ===
 DEEP_INCIDENT_LOADED = "deep_incident_loaded"          # IncidentManager 载入诊断对象
-DEEP_CONTEXT_BUILT = "deep_context_built"              # CorrelationContext 从 KG 拉到上下文
+DEEP_REVIEWED = "deep_investigation_reviewed"          # InvestigationController 复核假设并决定继续补查或收尾
+DEEP_CONTEXT_BUILT = "deep_context_built"              # CorrelationContext 聚合同组告警与 Wiki 上下文
 DEEP_EVIDENCE_PLANNED = "deep_evidence_planned"        # EvidencePlan 定下派哪几个专业 subagent
 DEEP_AGENT_DONE = "deep_agent_done"                    # 某专业 subagent 产出 Evidence (detail 标明哪个)
 DEEP_EVIDENCE_REDUCED = "deep_evidence_reduced"        # EvidenceReducer 归并出候选根因
@@ -69,7 +70,7 @@ class StateTransition(TypedDict, total=False):
     """state.transition_history 中的每一条记录.
 
     字段:
-        node:    哪个图节点产出的 (skill_router / planner / executor / replanner)
+        node:    哪个图节点产出的 (fast: skill_router/planner/executor/replanner; deep: incident_manager/investigation_controller/...)
         reason:  Reason 常量 (上面那些字符串)
         detail:  人话, 一行说明 (排错友好)
         ts:      ISO8601 时间戳, 带时区

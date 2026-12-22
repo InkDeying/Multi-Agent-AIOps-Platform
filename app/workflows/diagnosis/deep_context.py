@@ -7,12 +7,55 @@ graph state，以保留手动诊断、事实缺失和基础设施异常时的原
 
 from __future__ import annotations
 
+import re
+import time
+from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from loguru import logger
 
 from app.ai.wiki.store import recall_block
 from app.domain.incidents.repository import incident_repository
+
+
+async def investigation_context(inputs: dict, rounds: int, deadline: float) -> dict:
+    """固定目标和绝对时窗，不猜测服务到容器的映射。"""
+    from app.workflows.deep.specialists.probes import available_probes
+
+    payload = (inputs.get("task_context") or {}).get("payload") or {}
+    alert = {}
+    if inputs.get("task_id") and payload.get("alert_id"):
+        try:
+            alert = await incident_repository.investigation_alert(inputs["task_id"]) or {}
+        except Exception as exc:
+            logger.warning(f"[deep] 告警时窗不可用: {type(exc).__name__}")
+    labels = alert.get("labels") or {}
+    instance = alert.get("instance") or payload.get("instance") or ""
+    container = labels.get("container", "")
+    if not inputs.get("task_id") or labels.get("manual") == "true":
+        for key, value in re.findall(r"(?:^|\s)(instance|container)=([a-zA-Z0-9_.:-]+)", inputs["input"]):
+            if key == "instance":
+                instance = value
+            else:
+                container = value
+    now = int(time.time())
+    start = alert.get("starts_at")
+    if isinstance(start, str):
+        start = datetime.fromisoformat(start)
+    anchor = min(now, int(start.timestamp())) if start else now
+    scope = {
+        "instance": instance if re.fullmatch(r"[\w.\[\]:-]{1,200}", instance) else "",
+        "container": container if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", container) else "",
+        "service": alert.get("service") or payload.get("service", ""),
+        "start": anchor - 900, "end": min(now, anchor + 300),
+        "anchor": "alert" if start else "now",
+    }
+    return {
+        "investigation_id": uuid4().hex, "scope": scope, "round_no": 0,
+        "limits": {"rounds": rounds, "deadline": deadline},
+        "capabilities": available_probes(scope, inputs["input"], inputs["permission_mode"]),
+    }
 
 
 async def build_deep_context(

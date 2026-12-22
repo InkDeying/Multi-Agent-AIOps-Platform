@@ -139,6 +139,7 @@ gate; confirm credentials, cost, data scope, and service readiness first.
 | --- | --- |
 | `README.md` | User value, prerequisites, quick start, entry points, and documentation index |
 | `docs/ARCHITECTURE.md` | Current architecture, runtime boundaries, safety boundaries, and known limitations |
+| `docs/DEEP_INVESTIGATION_DESIGN.md` | Design, probe contracts, stopping policy, and rollout guide for bounded multi-round deep investigation |
 | `docs/CONCURRENCY_TEST_GUIDE.md` | Reproducible queue, rate-limit, and concurrency checks |
 | `docs/PRESSURE_TEST_REPORT.md` | Historical environment-specific pressure-test evidence |
 | `app/main.py`, `app/worker.py`, `app/bootstrap.py` | HTTP API entrypoint (`uvicorn app.main:app`), background diagnosis worker entrypoint (`python -m app.worker`), and shared composition root for lifecycle, validation, and teardown |
@@ -146,7 +147,7 @@ gate; confirm credentials, cost, data scope, and service readiness first.
 | `app/infra/` | L1 infrastructure adapters: Postgres pool/schema (`postgres.py`), SQL helpers (`db_helpers.py`), shared Redis (`redis.py`), Milvus (`milvus.py`), cross-process cache version sync (`sync_signal.py`), Redis Streams queue (`queue.py`), distributed concurrency slots (`concurrency.py`), rate counter (`rate_limiter.py`), and web search provider (`websearch.py`) |
 | `app/domain/` | L2 domain models, pure rules, and persistence repositories organized by entity: `incidents/` (alerts, groups, tasks, dispatch/requeue), `evidence/` (task-scoped evidence), `audit/` (AgentRun/ToolCall), `approvals/`, and `chat_memory/` |
 | `app/ai/` | L3 domain-agnostic AI engine: `llm/` (factory/health/parser/structured), `runtime/` (policy, `ExecutionContext`, fail-closed permissions, `tool_filter`, `tool_executor`, `react_loop`, budget, errors, `stream_sink`), `tools/` (registry, MCP-first/local-fallback loader, local/Prometheus tools), `mcp/` (client & permission/audit-enforced lazy tools), `skills/` (playbooks & registry), `rag/` (splitting, embeddings, hybrid retrieval, rerank, `query_transform`), and `wiki/` (`paths`, file lock, text utils, store) |
-| `app/workflows/` | L4 diagnosis workflows: `transitions.py`, `diagnosis/` (runner, `event_mapper`, `wiki_hooks`, `deep_context`, `audit_runner`), `fast/` (`build_fast_graph`, state, prompts, `replan_policy`, `reroute_policy`, report synthesis, nodes), and `deep/` (`build_deep_graph`, state, prompts, specialist specs/runner/tools, reducer, RCA, remediation, report renderer) |
+| `app/workflows/` | L4 diagnosis workflows: `transitions.py`, `diagnosis/` (runner, `event_mapper`, `wiki_hooks`, `deep_context`, `audit_runner`), `fast/` (`build_fast_graph`, state, prompts, `replan_policy`, `reroute_policy`, report synthesis, nodes), and `deep/` (`build_deep_graph`, state, prompts, `investigation`, `investigation_policy`, `nodes/investigation_controller`, specialist specs/runner/tools/`probes`, reducer, RCA, remediation, report renderer) |
 | `app/services/` | L5 use-case services grouped by domain: `diagnosis/` (`stream_service`, unified `intake_service`, `incident_service`, `webhook_service`), `chat/` (`chat_service`, `stream_runner`, `prompts`, `session_service`, `compaction`, `web_context`), and `ops/` (`approval_service`, `queue_service`, `health_service`, `document_service`, `skill_service`, `wiki_service`, `eval_service`) |
 | `app/api/` | L6 HTTP/SSE ingress: `middleware.py`, `security.py`, `rate_limit.py`, `schemas/` (all HTTP Pydantic DTOs), and `routes/` (11 FastAPI routers with zero layering exceptions) |
 | `mcp_servers/` | External MCP process boundaries (container-safe `system`/`websearch`/`network`; host-side `winlog`/`docker`) |
@@ -168,7 +169,13 @@ are the compact boundaries an agent must preserve while editing:
   persisted and queued instead of executed synchronously in the request process.
 - `fast` uses Skill Router -> Planner -> Executor -> Replanner -> Report.
 - `deep` uses incident context -> evidence plan -> isolated specialist fan-out ->
-  evidence reduction -> RCA -> remediation proposal -> report.
+  evidence reduction -> RCA -> remediation proposal -> report. With
+  `DEEP_INVESTIGATION_MAX_ROUNDS=1..3`, `investigation_controller` reviews the
+  context and each round before authorizing further scoped read-only checks or
+  finalizing. Default 0 keeps the single pass. Scope evidence refs by
+  `investigation_id` across retries. Never auto-ingest tentative or inconclusive
+  findings into Wiki. See `docs/DEEP_INVESTIGATION_DESIGN.md` and run
+  `python -m unittest tests.test_deep_investigation` for offline replays.
 - Orchestration loads persisted task/group facts and Wiki context before the
   deep graph starts. Agent nodes consume injected state and do not query storage.
 - Specialist agents return compressed Evidence. Their private intermediate LLM

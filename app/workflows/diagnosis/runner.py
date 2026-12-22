@@ -39,6 +39,7 @@ ReportHook = Callable[[str, RuntimeEvent], Awaitable[None]]
 
 _graph_plain = None
 _deep_graph_plain = None
+_investigation_graph = None
 
 
 async def get_diagnosis_graph():
@@ -51,9 +52,15 @@ async def get_diagnosis_graph():
     return _graph_plain
 
 
-async def get_deep_diagnosis_graph():
+async def get_deep_diagnosis_graph(*, investigate=False):
     """返回进程级缓存的 deep 诊断图 (懒构建)."""
-    global _deep_graph_plain
+    global _deep_graph_plain, _investigation_graph
+    if investigate:
+        if _investigation_graph is None:
+            from app.workflows.deep import build_deep_graph
+
+            _investigation_graph = build_deep_graph(investigate=True)
+        return _investigation_graph
     if _deep_graph_plain is None:
         from app.workflows.deep import build_deep_graph
 
@@ -108,12 +115,14 @@ async def run_diagnosis_graph(
     incident_group_id: str = "",
     incident_id: str = "",
     report_hook: ReportHook | None = None,
+    worker_deadline: float | None = None,
 ) -> AsyncIterator[RuntimeEvent]:
     """执行 fast 或 deep LangGraph 诊断图并产出结构化 RuntimeEvent 流."""
     requested_mode, effective_mode, group_agent_reserved = resolve_effective_mode(
         diagnosis_mode
     )
     harness = get_agent_harness()
+    started = time.monotonic()
     total_t0 = time.perf_counter()
     input_tokens = output_tokens = total_tokens = 0
     tool_calls_count = tool_ms = 0
@@ -148,8 +157,12 @@ async def run_diagnosis_graph(
         group_agent_reserved=group_agent_reserved,
     )
 
+    rounds = 0
     if effective_mode == DiagnosisMode.DEEP:
-        graph = await get_deep_diagnosis_graph()
+        from app.core.config import settings
+
+        rounds = settings.deep_investigation_max_rounds
+        graph = await get_deep_diagnosis_graph(investigate=bool(rounds))
     else:
         graph = await get_diagnosis_graph()
 
@@ -177,6 +190,16 @@ async def run_diagnosis_graph(
                 alert_signature=alert_signature,
             )
         )
+        if rounds:
+            from app.workflows.diagnosis.deep_context import investigation_context
+
+            deadline = started + 90
+            if harness.max_total_ms():
+                deadline = min(deadline, started + harness.max_total_ms() / 1000)
+            if worker_deadline is not None:
+                deadline = min(deadline, worker_deadline - 2)
+            graph_config["recursion_limit"] = max(graph_config["recursion_limit"], 8 + 4 * rounds)
+            graph_input.update(await investigation_context(graph_input, rounds, deadline))
     else:
         from app.ai.wiki.store import recall_block
 
@@ -208,13 +231,15 @@ async def run_diagnosis_graph(
         time_limit_ms=harness.max_total_ms(),
         sink_queue=token_queue,
         block_on_full=False,
-    ):
+    ) as ctx:
         runner_task = asyncio.create_task(_graph_runner())
 
     try:
         while True:
             item = await token_queue.get()
             if item is done_sentinel:
+                if runner_task.cancelled() or runner_task.cancelling():
+                    raise asyncio.CancelledError
                 break
             if "__error__" in item:
                 exc = item["__error__"]
@@ -244,6 +269,10 @@ async def run_diagnosis_graph(
                             reason=transition.get("reason", ""),
                         )
                     async for runtime_event in convert_node_event(node_name, node_output):
+                        if runtime_event.get("type") == "rca":
+                            verdict = runtime_event["data"]["rca"].get("verdict")
+                            if verdict in {"tentative", "inconclusive"}:
+                                skip_wiki_ingest = True
                         if runtime_event.get("type") == "report":
                             report_text = (runtime_event.get("data") or {}).get("report") or ""
                             if report_text:
@@ -268,6 +297,10 @@ async def run_diagnosis_graph(
             yield make_event(event_type, event_type, message="", **payload)
 
         total_ms = int((time.perf_counter() - total_t0) * 1000)
+        if rounds:
+            input_tokens = max(input_tokens, ctx.budget.input_tokens)
+            output_tokens = max(output_tokens, ctx.budget.output_tokens)
+            total_tokens = max(total_tokens, ctx.budget.total_tokens)
         if total_tokens == 0:
             total_tokens = input_tokens + output_tokens
         usage_stats = HarnessUsageStats(
@@ -288,6 +321,8 @@ async def run_diagnosis_graph(
                 **(budget_event.get("data") or {}),
             )
         stats_event = harness.build_usage_stats_event(usage_stats)
+        if rounds:
+            stats_event["data"]["usage_missing"] = ctx.budget.usage_missing
         yield make_event(
             stats_event["type"],
             stats_event["stage"],

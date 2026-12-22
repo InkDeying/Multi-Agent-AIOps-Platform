@@ -64,6 +64,18 @@ flowchart TD
 deep 当前包含 MetricAgent、LogAgent、InfraAgent 和 RunbookAgent。Agent 之间不共享中间推理，
 只把压缩后的 Evidence 写回公共状态。完整实现和已知限制见[系统架构](docs/ARCHITECTURE.md)。
 
+### 开启 Deep 自主调查
+
+在 `.env` 中设置 `DEEP_INVESTIGATION_MAX_ROUNDS=2`，重启 API 和全部 Worker；使用容器时重建应用服务。
+默认 `0` 保留单轮图，`1–3` 是含首轮的总轮数。仍需启用 `DEEP_DIAGNOSIS_ENABLED`。
+选「深度」，输入 `Redis 内存使用率 98% instance=cache-a:6379`（替换为真实 Prometheus 标签）或
+`容器反复退出 container=orders`（替换为 Docker 容器名）。使用更新后的 Docker MCP 才能读取退出观测。
+
+实时页面与事件中心展示假设、补查、反证和停止原因。未知目标只查背景知识，明确请求本机时可读采集机资源。
+支持的现场规则、数据要求与局限见[调查设计与实现说明](docs/DEEP_INVESTIGATION_DESIGN.md)；
+本地未部署 Prometheus 时，可用 `python tests/mock_prom.py` 配合端到端案例（Redis 两轮调查 → `supported` → 自动沉淀进经验库，以及容器两轮追查）直接体验，详见[本地联调与端到端演示案例](docs/DEEP_INVESTIGATION_DESIGN.md#7-本地联调与端到端演示案例)。
+调查仅做只读取证。报告标为「待验证」或「证据不足」时只建议核查，不自动沉淀进 Wiki。
+
 ## 快速开始
 
 ### 1. 前置条件
@@ -198,11 +210,13 @@ curl -fsS http://localhost:9900/api/v1/health/ready
 我电脑很卡，帮我检查 CPU、内存、磁盘和高占用进程。
 ```
 
-复杂告警诊断：
+复杂告警诊断（Deep 自主调查，配合 `PROMETHEUS_URL` 或 `python tests/mock_prom.py`）：
 
 ```text
-Redis 实例 redis-master-01 内存使用率 98%，客户端连接被强制断开，请用 deep 模式交叉取证。
+instance=redis-demo:6379 redis 内存使用率在 10 分钟内从 46% 飙升到 93%，怀疑是内存上限被调低或业务写入增长导致，请定位根因
 ```
+
+更多 Deep 模式演示案例（Redis 上限骤降/用量增长、容器异常退出两轮追查与防幻觉边界）见[Deep 自主调查本地联调案例](docs/DEEP_INVESTIGATION_DESIGN.md#7-本地联调与端到端演示案例)。
 
 模拟 Alertmanager Webhook：
 
@@ -264,16 +278,18 @@ X-API-Key: your-webhook-key              # webhook (或 Authorization: Bearer)
 │   └── api/                 # L6 HTTP 接入层: middleware / security / rate_limit / schemas / routes
 ├── benchmark/               # 检索与 RAG 评测
 ├── data/kb_corpus/          # 公开 RAG 语料
-├── docs/                    # 架构、并发验证、压测和 SOP
+├── docs/                    # 架构、Deep 自主调查设计、并发验证、压测和 SOP
 ├── frontend/                # Web UI (frontend/js/ 原生 ES Modules)
 ├── mcp_servers/             # MCP 工具服务 (容器兼容 + 宿主机侧)
 ├── open-webSearch-main/     # 第三方本地搜索服务
-└── scripts/                 # 启动、导入、告警模拟与压测脚本
+├── scripts/                 # 启动、导入、告警模拟与压测脚本
+└── tests/                   # 离线单元测试、分层守护与 mock_prom.py 联调桩
 ```
 
 ## 文档导航
 
 - [系统架构与已知限制](docs/ARCHITECTURE.md)
+- [Deep 自主调查设计与实现](docs/DEEP_INVESTIGATION_DESIGN.md)
 - [Skill 层与扩展方式](app/ai/skills/README.md)
 - [Benchmark 使用说明](benchmark/README.md)
 - [并发与队列测试指南](docs/CONCURRENCY_TEST_GUIDE.md)

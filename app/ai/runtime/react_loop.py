@@ -29,6 +29,7 @@ from loguru import logger
 from app.ai.llm.parser import content_to_text
 from app.ai.runtime.execution_context import get_execution_context
 from app.ai.runtime.stream_sink import emit as emit_stream
+from app.ai.runtime.stream_sink import in_scoped_check
 from app.ai.runtime.tool_executor import _safe_invoke_tool, resolve_tool_permission
 from app.ai.tools.registry import get_meta
 
@@ -182,6 +183,11 @@ async def run_parallel_agent(
         usage_meta = getattr(ai_msg, "usage_metadata", None) or {}
         resp_meta = getattr(ai_msg, "response_metadata", None) or {}
         raw_usage = (resp_meta.get("token_usage") if isinstance(resp_meta, dict) else None) or {}
+        if in_scoped_check() and exec_ctx and not (
+            usage_meta.get("total_tokens") or usage_meta.get("input_tokens") or
+            raw_usage.get("total_tokens") or raw_usage.get("prompt_tokens")
+        ):
+            exec_ctx.budget.usage_missing = True
         if usage_meta or raw_usage:
             payload = {
                 "type": "usage",

@@ -1,21 +1,24 @@
 """Worker 审计包装: 把一次 fast / deep 诊断执行变成可审计的完整记录链.
 
 跑一次诊断 = 创建/复用一条 AgentRun + 收集全量 Evidence (alert_payload /
-tool_call / diagnosis_step / specialist evidence / rca_candidates /
-rca_judgement / remediation_plan / diagnosis_report) + 记录 ToolCall 行 +
-最终 finish_run 落定状态与精确 token 用量 (不再对 usage 与汇总 stats 重复累加)。
+tool_call / diagnosis_step / investigation_plan / investigation_review /
+specialist evidence / rca_candidates / rca_judgement / remediation_plan /
+diagnosis_report) + 记录 ToolCall 行 + 最终 finish_run 落定状态与精确 token
+用量 (不再对 usage 与汇总 stats 重复累加)。
 
-本模块不知道 Redis 队列、SSE、HTTP, 只对 ``orchestration.diagnosis_runner`` 的
+本模块不知道 Redis 队列、SSE、HTTP, 只对 ``app.workflows.diagnosis.runner`` 的
 事件流做持久化审计。供 Worker 调; 手动 SSE 路径不进这里 (无 task_id 事实行)。
 """
 
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.domain.audit.repository import agent_run_repository
+from app.core.config import settings
 from app.domain.evidence.models import EvidenceCreate, EvidenceSource
 from app.domain.evidence.repository import evidence_repository
 from app.domain.incidents.repository import incident_repository
@@ -63,6 +66,7 @@ async def run_diagnosis_with_audit(
         run_diagnosis_graph,
     )
 
+    deadline = time.monotonic() + settings.diagnosis_task_timeout_sec
     task = await incident_repository.get_task(task_id)
     payload = _extract_payload(item, task)
     query = payload.get("query") or ""
@@ -141,6 +145,7 @@ async def run_diagnosis_with_audit(
         session_id = f"task-{task_id}"
         async for event in run_diagnosis_graph(
             query,
+            worker_deadline=deadline,
             session_id=session_id,
             diagnosis_mode=diagnosis_mode,
             alert_signature=alert_signature,
@@ -181,6 +186,16 @@ async def run_diagnosis_with_audit(
                     )
                 )
                 result.evidence_ids.append(evidence_id)
+            elif event_type == "investigation_review" or (event_type == "evidence_plan" and data.get("investigation_id")):
+                evidence_id = await evidence_repository.create(EvidenceCreate(
+                    incident_group_id=incident_group_id, incident_id=incident_id, task_id=task_id,
+                    source=EvidenceSource.RCA,
+                    type="investigation_plan" if event_type == "evidence_plan" else "investigation_review",
+                    summary=event["message"], content=data,
+                    metadata={"task_id": task_id, "agent_run_id": run_id,
+                              "round_no": data["round_no"], "investigation_id": data["investigation_id"]},
+                ))
+                result.evidence_ids.append(evidence_id)
             elif event_type == "evidence":
                 # Deep 专业 Agent 产出的压缩 Evidence (log/metric/infra/runbook)
                 ev_meta = dict(data.get("metadata") or {})
@@ -215,7 +230,7 @@ async def run_diagnosis_with_audit(
                         source=EvidenceSource.RCA,
                         type="rca_candidates",
                         summary=str(event.get("message") or "RCA candidates"),
-                        content={"candidates": data.get("candidates") or []},
+                        content=data,
                         metadata={"task_id": task_id, "agent_run_id": run_id},
                     )
                 )
@@ -365,6 +380,7 @@ async def _persist_tool_call_event(
         tool_name=tool_name,
         status=status,
         args={
+            **{k: data[k] for k in ("check_id", "round_no", "investigation_id") if k in data},
             "read_only": bool(data.get("read_only") or event.get("read_only") or False),
             "result_chars": int(
                 data.get("result_chars") or event.get("result_chars") or 0

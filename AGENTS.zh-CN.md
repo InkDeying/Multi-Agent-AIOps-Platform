@@ -114,6 +114,7 @@ python benchmark/run_benchmark.py ragas --limit 5
 | --- | --- |
 | `README.md` | 用户价值、前置条件、快速开始、使用入口和文档索引 |
 | `docs/ARCHITECTURE.md` | 当前架构、运行边界、安全边界和已知限制 |
+| `docs/DEEP_INVESTIGATION_DESIGN.md` | Deep 有界多轮自主调查的设计依据、受限探针契约、收敛策略与灰度说明 |
 | `docs/CONCURRENCY_TEST_GUIDE.md` | 可复现的队列、限流和并发检查 |
 | `docs/PRESSURE_TEST_REPORT.md` | 特定历史环境下的压测证据 |
 | `app/main.py`、`app/worker.py`、`app/bootstrap.py` | HTTP API 入口（`uvicorn app.main:app`）、后台诊断 Worker 入口（`python -m app.worker`）以及共享组合根、配置校验与优雅收尾 |
@@ -121,7 +122,7 @@ python benchmark/run_benchmark.py ragas --limit 5
 | `app/infra/` | L1 基础设施适配器：Postgres 连接池/Schema（`postgres.py`）、SQL 辅助底座（`db_helpers.py`）、共享 Redis（`redis.py`）、Milvus（`milvus.py`）、跨进程缓存版本同步（`sync_signal.py`）、Redis Streams 队列（`queue.py`）、分布式并发槽（`concurrency.py`）、限流计数（`rate_limiter.py`）和联网搜索（`websearch.py`） |
 | `app/domain/` | L2 领域事实与仓储：按实体分为 `incidents/`（告警/事件组/任务/入队派发与补偿）、`evidence/`（任务级隔离证据）、`audit/`（AgentRun/ToolCall）、`approvals/` 和 `chat_memory/` |
 | `app/ai/` | L3 领域无关的 AI 引擎：`llm/`（工厂/探活/解析/结构化输出）、`runtime/`（策略中枢、`ExecutionContext`、fail-closed 权限、`tool_filter`、`tool_executor`、`react_loop`、预算、错误和事件旁路）、`tools/`（元数据注册中心、MCP 优先/本地兜底加载器与本地/Prometheus 工具）、`mcp/`（客户端与权限/审计受控的 Lazy MCP）、`skills/`（Playbook 与注册表）、`rag/`（切分/Embedding/混合检索/重排/`query_transform`）和 `wiki/`（`paths`/文件锁/文本工具/存储） |
-| `app/workflows/` | L4 诊断工作流：`transitions.py`、`diagnosis/`（`runner`/`event_mapper`/`wiki_hooks`/`deep_context`/`audit_runner`）、`fast/`（`build_fast_graph`/状态/Prompt/`replan_policy`/`reroute_policy`/报告合成/节点）和 `deep/`（`build_deep_graph`/状态/Prompt/专业 Agent 规格与执行体/归并/RCA/处置建议/报告渲染） |
+| `app/workflows/` | L4 诊断工作流：`transitions.py`、`diagnosis/`（`runner`/`event_mapper`/`wiki_hooks`/`deep_context`/`audit_runner`）、`fast/`（`build_fast_graph`/状态/Prompt/`replan_policy`/`reroute_policy`/报告合成/节点）和 `deep/`（`build_deep_graph`/状态/Prompt/`investigation`/`investigation_policy`/`nodes/investigation_controller`/专业 Agent 规格·执行体·工具·`probes`/归并/RCA/处置建议/报告渲染） |
 | `app/services/` | L5 业务用例服务，按业务域分组：`diagnosis/`（`stream_service`/统一 `intake_service`/`incident_service`/`webhook_service`）、`chat/`（`chat_service`/`stream_runner`/`prompts`/`session_service`/`compaction`/`web_context`）和 `ops/`（`approval_service`/`queue_service`/`health_service`/`document_service`/`skill_service`/`wiki_service`/`eval_service`） |
 | `app/api/` | L6 HTTP/SSE 接入层：`middleware.py`、`security.py`、`rate_limit.py`、`schemas/`（全部 HTTP DTO 契约）和 `routes/`（11 个路由模块，零越层例外） |
 | `mcp_servers/` | 外部 MCP 进程边界（容器兼容 `system`/`websearch`/`network`；宿主机侧 `winlog`/`docker`） |
@@ -141,6 +142,10 @@ python benchmark/run_benchmark.py ragas --limit 5
 - `fast` 使用 Skill Router -> Planner -> Executor -> Replanner -> Report。
 - `deep` 使用事件上下文 -> 证据计划 -> 隔离专业 Agent 扇出 -> 证据归并 -> RCA ->
   处置建议 -> 报告。
+- `DEEP_INVESTIGATION_MAX_ROUNDS=1..3` 时，`investigation_controller` 在上下文准备后和每轮
+  归并后复核，决定派发限定范围的只读检查或结束调查。默认 0 为单轮图。重试时按
+  `investigation_id` 隔离证据引用，未判定或待验证的结论禁止自动写入 Wiki。
+  见 `docs/DEEP_INVESTIGATION_DESIGN.md`；离线回放执行 `python -m unittest tests.test_deep_investigation`。
 - 编排层在 deep 图启动前加载持久化任务/事件组事实和 Wiki 上下文；Agent 节点只消费
   注入状态，不直接查询存储。
 - 专业 Agent 只返回压缩后的 Evidence，私有 LLM 中间对话不能写入共享图状态。

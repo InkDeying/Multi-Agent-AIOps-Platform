@@ -1,8 +1,9 @@
 """LangGraph 节点输出 -> 统一诊断运行时事件信封映射.
 
 同时处理 fast 图节点 (skill_router / planner / executor / replanner) 与
-deep 图节点 (evidence_plan / specialists / evidence_reducer / rca_judge /
-remediation_planner / report), 产出 API SSE 流与 Worker 审计共用的 RuntimeEvent。
+deep 图节点 (correlation_context / investigation_controller / evidence_plan /
+specialists / evidence_reducer / rca_judge / remediation_planner / report),
+产出 API SSE 流与 Worker 审计共用的 RuntimeEvent。
 """
 
 from __future__ import annotations
@@ -85,20 +86,34 @@ async def convert_node_event(
                 plan=new_plan,
             )
 
+    elif node_name == "investigation_controller":
+        review = node_output["review"]
+        yield make_event("investigation_review", "investigation_reviewed",
+                         message=f"第 {review['round_no']} 轮复核：{review['stop_reason'] or '继续取证'}",
+                         **review)
     elif node_name == "evidence_plan":
         plan = node_output.get("evidence_plan", {}) or {}
         agents = plan.get("agents", []) or []
+        details = {}
+        if plan.get("assignments"):
+            checks = [{**item["meta"], "question": item["question"], "tests": item["tests"],
+                       "basis": item["basis"]} for item in plan["assignments"].values()]
+            details = {"round_no": node_output["round_no"], "checks": checks,
+                       "investigation_id": checks[0]["investigation_id"]}
         yield make_event(
             "evidence_plan",
             "evidence_planned",
             message=f"取证计划: 派出 {len(agents)} 个专业 Agent",
             agents=agents,
             strategy=plan.get("strategy", ""),
+            **details,
         )
 
-    elif node_name in {"log_agent", "metric_agent", "infra_agent", "runbook_agent"}:
+    elif node_name in {"log_agent", "metric_agent", "infra_agent", "runbook_agent", "correlation_context"}:
         new_evs = node_output.get("evidences", []) or []
         for ev in new_evs:
+            if node_name == "correlation_context" and not ev["metadata"].get("investigation_id"):
+                continue
             summary_full = str(ev.get("summary") or "")
             yield make_event(
                 "evidence",
@@ -119,6 +134,7 @@ async def convert_node_event(
             "candidates_reduced",
             message=f"归并得到 {len(cands)} 个候选根因",
             candidates=cands,
+            **node_output.get("round_summary", {}),
         )
 
     elif node_name == "rca_judge":

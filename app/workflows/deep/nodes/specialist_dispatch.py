@@ -64,7 +64,7 @@ def _dispatch_guard(name: str, inner: Callable) -> Callable:
     """
     async def async_wrapper(state: DeepDiagnosisState) -> DeepDiagnosisState:
         plan = state.get("evidence_plan") or {}
-        agents = plan.get("agents") or list(SPECIALIST_NAMES)
+        agents = plan.get("agents") or []
         if name not in agents:
             logger.info(
                 f"[deep] {name} skipped (not in evidence_plan.agents={agents})"

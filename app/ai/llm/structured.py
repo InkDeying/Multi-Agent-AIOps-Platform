@@ -6,7 +6,7 @@ OpenAI 兼容接口不支持 SDK Pydantic parse response_format.
 
 from __future__ import annotations
 
-from typing import TypeVar
+from typing import TypeVar, Callable, Awaitable, Any
 
 from langchain_core.language_models import BaseChatModel
 from loguru import logger
@@ -36,10 +36,12 @@ async def ainvoke_structured(
     schema_cls: type[T],
     messages: list[dict[str, str]],
     model_name: str | None,
+    on_response: Callable[[Any], Awaitable[None]] | None = None,
 ) -> T:
     """调用 LLM 并返回 Pydantic 对象.
 
     所有模型统一走 JSON 文本解析, 避免部分 OpenAI 兼容接口不支持 SDK Pydantic parse.
+    可选 ``on_response`` 会在收到原始响应后、解析 JSON 前被 await, 用于记录 token 用量或审计。
     """
     # 注意: DashScope 兼容接口对 response_format=json_object 有一个硬约束 —
     # messages 里必须出现**小写** "json" 字样, 否则返回 400
@@ -57,8 +59,10 @@ async def ainvoke_structured(
 
     json_llm = llm.bind(response_format={"type": "json_object"})
     resp = await json_llm.ainvoke([json_instruction, *messages])
+    if on_response:
+        await on_response(resp)
     text = content_to_text(getattr(resp, "content", resp))
     data = extract_json(text, source="structured output")
     obj = schema_cls.model_validate(data)
-    logger.debug(f"[structured] JSON parsed as {schema_cls.__name__}: {obj}")
+    logger.debug(f"[structured] JSON parsed as {schema_cls.__name__}")
     return obj

@@ -1,7 +1,6 @@
 """Deep Diagnosis 最终报告的 Markdown 渲染 (纯函数, 无 LLM 无 IO).
 
-从 ``nodes/report.py`` 搬出来: report 节点是 deep 图里唯一没有 LLM 调用的节点,
-它整个就是"把结构化结论排版成文本"。渲染器独立后, 报告格式调整不再混在图节点里。
+只负责把结构化结论排版成文本，不参与根因判定。
 
 章节顺序是前端和审计的阅读约定, 保持稳定; Evidence 引用使用 ``ev_i``,
 与 RCAJudge 的 prompt 和审计映射一致。
@@ -9,21 +8,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
-from app.workflows.deep.nodes.evidence_reducer import evidence_ref
+from app.workflows.deep.nodes.evidence_reducer import is_error_evidence, ref_for
 
 
-def is_error_evidence(evidence: dict[str, Any]) -> bool:
-    """失败标记的判定口径: metadata.error_type 或 content.error 任一存在.
-
-    evidence_reducer._is_error_evidence 是同一个口径的最早实现;
-    渲染侧的判定集中在这里, 不再内联。
-    """
-    return bool(
-        (evidence.get("metadata") or {}).get("error_type")
-        or (evidence.get("content") or {}).get("error")
-    )
+STOP_LABELS = {
+    "review_unavailable": "复核服务不可用", "invalid_proposal": "提案无效",
+    "evidence_sufficient": "证据充分", "budget_exhausted": "运行预算耗尽",
+    "round_limit": "达到轮数上限", "no_progress": "无新事实", "no_viable_check": "没有可执行的新检查",
+}
 
 
 def format_evidence(index: int, evidence: dict[str, Any]) -> str:
@@ -32,7 +27,7 @@ def format_evidence(index: int, evidence: dict[str, Any]) -> str:
     marker = " **[ERROR]**" if is_error_evidence(evidence) else ""
     summary = str(evidence.get("summary") or "").strip().replace("\n", " ")
     return (
-        f"- `[{evidence_ref(index)}]`{marker} "
+        f"- `[{ref_for(index, evidence)}]`{marker} "
         f"`{evidence.get('source', '')}/{evidence.get('type', '')}` "
         f"by `{agent}` — {summary[:240]}"
     )
@@ -90,7 +85,9 @@ def render_report(
             target.append(agent)
 
     via = str(rca.get("via") or "")
-    confidence = float(rca.get("confidence") or 0.0)
+    confidence = rca.get("confidence")
+    label = {"supported": "现场证据支持", "tentative": "待验证假设",
+             "inconclusive": "证据不足"}.get(rca.get("verdict"), "最可能根因")
     root_cause = str(rca.get("root_cause") or "(未判定)")
     reasoning = str(rca.get("reasoning") or "_(无判定理由)_")
 
@@ -101,17 +98,35 @@ def render_report(
         incident_text or "_(未提供现象描述)_",
         "",
         "## 根因判定",
-        f"- **最可能根因**: {root_cause}",
-        f"- **置信度**: {confidence:.2f}",
+        f"- **{label}**: {root_cause}",
         f"- **判定来源**: `{via or 'unknown'}`",
     ]
+    if confidence is not None:
+        parts.append(f"- **模型自评**: {float(confidence):.2f}")
+    if rca.get("stop_reason"):
+        reason = rca["stop_reason"]
+        parts.append(f"- **调查轮数**: {rca['rounds']} · {STOP_LABELS.get(reason, reason)}")
+        parts.append(f"- **调查 ID**: `{rca['investigation_id']}`")
+        scope = rca["scope"]
+        window = [datetime.fromtimestamp(scope[k], timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                  for k in ("start", "end")]
+        target = " / ".join(filter(None, (scope["instance"], scope["container"])))
+        if target:
+            parts.append(f"- **目标**: `{target}`")
+        parts.append(f"- **调查窗口（UTC）**: {' 至 '.join(window)}")
     supporting = rca.get("supporting_evidence_ids") or []
     if supporting:
         refs = ", ".join(f"`{item}`" for item in supporting)
         parts.append(f"- **关键支持证据**: {refs}")
     parts.extend(["", "**判定理由**: " + reasoning, ""])
 
-    if candidates:
+    if rca.get("hypotheses"):
+        parts.append("## 调查假设")
+        for h in rca["hypotheses"]:
+            parts.append(f"- **{h['id']}** {h['claim']} · 支持：{', '.join(h['support']) or '无'}"
+                         f" · 反证：{', '.join(h['against']) or '无'}")
+        parts.append("")
+    elif candidates and not rca.get("verdict"):
         # 候选已经由 EvidenceReducer 排序，这里只负责展示，不重新排序。
         parts.append("## 候选根因 (按可能性排序)")
         parts.extend(
@@ -120,6 +135,10 @@ def render_report(
         )
         parts.append("")
 
+    if rca.get("gaps") or rca.get("gap_refs"):
+        parts.append("## 取证缺口")
+        parts.extend(f"- {s}" for s in rca.get("gaps") or rca.get("gap_refs", []))
+        parts.append("")
     if evidences:
         parts.append(f"## 证据链 (共 {len(evidences)} 条)")
         parts.extend(

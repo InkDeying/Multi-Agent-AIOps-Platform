@@ -11,7 +11,9 @@ async def correlation_context_node(state: DeepDiagnosisState) -> DeepDiagnosisSt
     """构建同组告警和历史经验上下文。
 
     IncidentGroup 证据帮助 RCAJudge 判断当前告警是否是更大事件的一部分；
-    Wiki recall 是 best-effort 辅助证据。节点只消费 state，不执行 IO。
+    Wiki recall 是 best-effort 辅助证据。在自主调查模式（存在 ``investigation_id``）下，
+    背景证据会被标记 ``investigation_id / ref / round_no=0 / kind="context"`` 并清空原始
+    ``content``，确保只作背景参考而不冒充本轮实测事实。节点只消费 state，不执行 IO。
     """
     incident_group_id = state.get("incident_group_id") or ""
 
@@ -33,6 +35,12 @@ async def correlation_context_node(state: DeepDiagnosisState) -> DeepDiagnosisSt
                 },
             }
         )
+
+    if state.get("investigation_id"):
+        for i, ev in enumerate(lessons_evs):
+            ev["metadata"].update(investigation_id=state["investigation_id"], kind="context",
+                                  ref=f"ev_{i}", round_no=0)
+            ev["content"] = {}
 
     if not incident_group_id:
         # 手动 SSE 没有 group 元信息，仍保留可能成功的 Wiki 召回。
@@ -102,6 +110,11 @@ async def correlation_context_node(state: DeepDiagnosisState) -> DeepDiagnosisSt
         f"[deep] CorrelationContext: group={incident_group_id} "
         f"alerts={alert_count}"
     )
+    if state.get("investigation_id"):
+        evidence["metadata"].update(investigation_id=state["investigation_id"], kind="context",
+                                    ref="ev_0", round_no=0)
+        for i, ev in enumerate(lessons_evs, 1):
+            ev["metadata"]["ref"] = f"ev_{i}"
     return {
         "evidences": [evidence, *lessons_evs],
         "transition_history": [

@@ -7,7 +7,7 @@ import { escapeHtml, formatDuration, renderMarkdown, setText, timeAgo } from "./
 // 设计思路:
 //   - 列表 + 详情两栏, 共享 incidents.items 缓存
 //   - 自动 5s 拉新; 当前选中任务还在 pending/running 时, 同步刷新详情
-//   - 详情面板组装: 概览 KV → 触发输入 → 错误 → 报告 markdown → 证据链 (按 source 分组) → Agent Runs → Tool Calls
+//   - 详情面板组装: 概览 KV → 触发输入 → 错误 → 报告 markdown → 本次调查时间线 → 证据链 (按 source 分组) → Agent Runs → Tool Calls
 //   - 后端 API: 见 app/api/routes/incidents.py (tasks / tasks/{id} / .../evidence / .../agent-runs / .../tool-calls)
 //   - 后端不可用时 (Postgres 未就绪等) 优雅降级, 不打断其他 Tab.
 
@@ -365,7 +365,21 @@ function renderIncidentDetail(task, evidence, agentRuns, toolCalls) {
 
     // 关键信号: 把 RCA + top-N 高分证据顶在前面, 让"根因候选 → 支撑证据"一目了然
     if (evidence.length > 0) {
-        const rcaEvs = evidence.filter((e) => e.source === "rca");
+        const timeline = evidence.filter(e => ["investigation_plan", "investigation_review"].includes(e.type));
+        const latest = timeline[0]?.metadata?.investigation_id;
+        if (latest) {
+            const rows = timeline.filter(e => e.metadata?.investigation_id === latest).reverse().map(e => {
+                const d = e.content || {};
+                const lines = e.type === "investigation_plan"
+                    ? (d.checks || []).map(c => `${c.ref} · ${c.agent} · ${c.question}`)
+                    : (d.hypotheses || []).map(h => `${h.id} ${h.claim} · 支持 ${h.support.join(", ") || "无"} · 反证 ${h.against.join(", ") || "无"}`);
+                return `<div class="border-b py-2 text-xs"><strong>${escapeHtml(e.summary)}</strong>
+                    <div class="whitespace-pre-wrap">${escapeHtml([...lines, ...(d.gaps || [])].join("\n"))}</div></div>`;
+            });
+            parts.push(`<div class="inc-section-title">本次调查时间线</div>${rows.join("")}`);
+        }
+        const rcaEvs = evidence.filter(e => e.type === "rca_judgement" &&
+            (!latest || e.content?.rca?.investigation_id === latest));
         const scoredEvs = evidence
             .filter((e) => typeof e.score === "number" && !isNaN(e.score) && e.source !== "rca")
             .sort((a, b) => (b.score || 0) - (a.score || 0))
@@ -511,7 +525,7 @@ function renderEvidenceCard(ev) {
             ${score}
             <span class="text-slate-400 text-[10px] ml-auto">${escapeHtml(occurred)}</span>
         </div>
-        <div class="text-slate-700">${escapeHtml(ev.summary || "(无摘要)")}</div>
+        <div class="text-slate-700">${escapeHtml([ev.metadata?.ref, ev.summary || "(无摘要)"].filter(Boolean).join(" · "))}</div>
         ${contentJson ? `<details class="mt-1"><summary class="text-[10px] text-slate-500 cursor-pointer hover:text-indigo-600">查看原始 content</summary><pre class="ev-content">${escapeHtml(contentJson)}</pre></details>` : ""}
     </div>`;
 }

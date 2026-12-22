@@ -287,17 +287,39 @@ function renderAiopsTaskStatus(task) {
 function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
     const t = ev.type;
     const d = ev.data || {};
-    // 诊断: 把所有 SSE 事件类型打到控制台, 方便排查监控为什么是 0
-    if (t !== "transition") {
-        console.log("[AIOps SSE]", t, d);
+    function addProgress(title, lines) {
+        const row = document.createElement("div");
+        row.className = "step-item done text-xs whitespace-pre-wrap break-words";
+        row.textContent = [title, ...lines].join("\n");
+        stepsEl.appendChild(row);
+        stepsEl.scrollTop = stepsEl.scrollHeight;
     }
 
     if (t === "start") {
         statusEl.textContent = "Skill Router 工作中...";
     } else if (t === "mode_selected") {
-        statusEl.textContent = d.group_agent_reserved
-            ? "深度入口已保留, 先走日常诊断"
-            : "日常诊断模式";
+        statusEl.textContent = ev.message;
+        if (d.effective_mode === "deep") planEl.textContent = "正在分析告警与历史线索…";
+    } else if (t === "investigation_review") {
+        const done = d.decision === "finish";
+        const title = done ? "调查结束，正在汇总报告" : d.round_no ? `第 ${d.round_no} 轮复核` : "初始假设";
+        const lines = (d.hypotheses || []).map(h =>
+            `${h.id} ${h.claim} · 支持 ${h.support.join(", ") || "无"} · 反证 ${h.against.join(", ") || "无"}`);
+        addProgress(title, [...lines, ...(d.gaps || [])]);
+        statusEl.textContent = title;
+        if (done && !d.round_no) planEl.textContent = "未派遣检查，请查看调查缺口。";
+    } else if (t === "evidence_plan") {
+        const title = d.round_no ? `第 ${d.round_no} 轮取证` : "专业取证";
+        const lines = d.checks?.map(c => `${c.agent} · ${c.question}`) || d.agents;
+        planEl.textContent = `${title}：${lines.join("；")}`;
+        addProgress(title, lines);
+        statusEl.textContent = title;
+    } else if (t === "evidence") {
+        const meta = d.metadata || {};
+        const label = { gap: "缺口", fact: "现场", context: "参考" }[meta.kind] || "证据";
+        addProgress(`${meta.ref || ""} ${label} · ${d.agent}`, [d.summary]);
+    } else if (t === "rca") {
+        addProgress("根因复核", [d.rca.root_cause]);
     } else if (t === "skill_selected") {
         highlightSkill(d.skill, d.reason);
         statusEl.textContent = `已选 Skill: ${d.skill || "(无)"}, Planner 工作中...`;

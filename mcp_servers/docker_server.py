@@ -118,17 +118,23 @@ def docker_stats(name: str) -> str:
     description=(
         "拉取一个容器的最近日志, 用于排查容器内应用错误. "
         "name 为容器名. tail 为返回最近多少行 (默认 50, 上限 200). "
-        "since_minutes 可选, 只看最近 N 分钟的日志."
+        "since_minutes 可选, 只看最近 N 分钟的日志; "
+        "window_start / window_end 可选, 指定绝对时间窗口的 Unix 秒级时间戳 (跨度上限 1800 秒, 自动附带时间戳)."
     ),
 )
-def docker_logs(name: str, tail: int = 50, since_minutes: Optional[int] = None) -> str:
+def docker_logs(name: str, tail: int = 50, since_minutes: Optional[int] = None,
+                window_start: Optional[int] = None, window_end: Optional[int] = None) -> str:
     name = (name or "").strip()
     if not name:
         return "[拒绝] name 不能为空"
     tail = max(1, min(int(tail or 50), _MAX_LOG_LINES))
 
     args = ["logs", "--tail", str(tail)]
-    if since_minutes:
+    if window_start is not None or window_end is not None:
+        if not window_start or not window_end or not 0 < window_end - window_start <= 1800:
+            return "[拒绝] 时间窗口无效"
+        args.extend(["--timestamps", "--since", str(window_start), "--until", str(window_end)])
+    elif since_minutes:
         args.extend(["--since", f"{int(since_minutes)}m"])
     args.append(name)
 
@@ -150,10 +156,11 @@ def docker_logs(name: str, tail: int = 50, since_minutes: Optional[int] = None) 
     name="docker_inspect",
     description=(
         "查看容器的详细配置 (镜像 / 启动命令 / 挂载卷 / 网络模式 / 重启策略). "
-        "用于排查 '为什么这个容器一直重启' 等深度问题."
+        "用于排查 '为什么这个容器一直重启' 等深度问题. "
+        "observation=True 时返回精简 JSON 观测 ({container, oom, exit_code, finished_at, limit}), 供结构化检查使用."
     ),
 )
-def docker_inspect(name: str) -> str:
+def docker_inspect(name: str, observation: bool = False) -> str:
     name = (name or "").strip()
     if not name:
         return "[拒绝] name 不能为空"
@@ -170,6 +177,12 @@ def docker_inspect(name: str) -> str:
     state = data.get("State", {})
     config = data.get("Config", {})
     host_config = data.get("HostConfig", {})
+    if observation:
+        return json.dumps({
+            "container": data.get("Name", "").lstrip("/"),
+            "oom": state.get("OOMKilled"), "exit_code": state.get("ExitCode"),
+            "finished_at": state.get("FinishedAt"), "limit": host_config.get("Memory"),
+        })
     return (
         f"## 容器 {name} 详细信息\n"
         f"- 状态: {state.get('Status','?')} (running={state.get('Running')})\n"

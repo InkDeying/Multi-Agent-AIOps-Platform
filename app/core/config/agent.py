@@ -21,6 +21,9 @@ class AgentConfig(BaseModel):
             "置 False 则回落到 fast plan-execute-replan (无 langgraph 栈或想退回单链路时用)."
         ),
     )
+    deep_investigation_max_rounds: int = Field(
+        default=0, ge=0, le=3, description="0 保留单轮图；1–3 为自主调查总轮数（含首轮）"
+    )
     wiki_enabled: bool = Field(
         default=True,
         description="是否在诊断收尾把本次诊断 ingest 进 LLM Wiki (data/wiki/)。关掉只是不沉淀, 不影响诊断。",

@@ -28,6 +28,7 @@ class BudgetTracker:
     input_tokens: int = 0
     output_tokens: int = 0
     total_tokens: int = 0
+    usage_missing: bool = False
 
     def record_usage(
         self,
@@ -49,6 +50,8 @@ class BudgetTracker:
 
     def exceeded_reason(self) -> str | None:
         """命中硬预算上限时返回原因码, 否则返回 None."""
+        if self.token_limit > 0 and self.usage_missing:
+            return "usage_missing"
         if self.token_limit > 0 and self.total_tokens >= self.token_limit:
             return "total_tokens_exceeded"
         if self.time_limit_ms > 0 and self.elapsed_ms >= self.time_limit_ms:

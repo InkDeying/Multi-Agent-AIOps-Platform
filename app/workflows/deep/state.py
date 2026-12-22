@@ -47,16 +47,37 @@ class DeepDiagnosisState(TypedDict, total=False):
     incident_group_context_error_type: str
     wiki_context: str
 
+    # 自主调查：串行节点覆盖快照，并行专家仍然只追加证据与转换记录。
+    investigation_id: str
+    scope: Dict[str, Any]
+    limits: Dict[str, Any]
+    capabilities: List[str]
+    round_no: int
+    attempted: List[str]
+    hypotheses: List[Dict[str, Any]]
+    checks: List[Dict[str, Any]]
+    preferred: str | None
+    confidence: float | None
+    decision: str
+    verdict: str | None
+    stop_reason: str | None
+    gaps: List[str]
+    facts: Dict[str, Any]
+    outcomes: Dict[str, Any]
+    progress: bool
+    review: Dict[str, Any]
+    round_summary: Dict[str, Any]
+
     # —— ③ EvidencePlan: 派哪几个专业 Agent + 取证策略 ——
     # 图的四路 fan-out 固定存在，未入选的节点由 dispatch guard 跳过。
     evidence_plan: Dict[str, Any]
 
     # —— ④ 并行专业 Agent 往这里累加 (operator.add = 并发安全归并) ——
-    #    每条 evidence 与 app/evidence/models.EvidenceCreate 对齐:
+    #    每条 evidence 与 app/domain/evidence/models.EvidenceCreate 对齐:
     #    {source, type, summary, content, score?, metadata?}
     evidences: Annotated[List[Dict[str, Any]], operator.add]
 
-    # —— ④' EvidenceReducer + 未来 RootCauseLocalizer 的产物 ——
+    # —— ④' EvidenceReducer 的产物 ——
     #    [{candidate, paths, support_score, evidence_ids}]
     candidates: List[Dict[str, Any]]
 

@@ -108,6 +108,11 @@ Skill 的 `allowed_tools` 不是对所有查询工具的绝对白名单：
 
 ## 4. deep 诊断图
 
+`DEEP_INVESTIGATION_MAX_ROUNDS=0` 时使用下图。设为 1–3 时，`CorrelationContext` 和
+`EvidenceReducer` 均转向 `investigation_controller`：先提出或复核可证伪假设，再由程序校验
+检查目录、目标、时窗、历史指纹、反证与预算。可补查时进入 `EvidencePlan`，否则只进入一次
+`RCAJudge`。两张图按进程分开缓存。详见[自主调查说明](DEEP_INVESTIGATION_DESIGN.md)。
+
 ```text
 IncidentManager
     -> CorrelationContext
@@ -125,7 +130,7 @@ IncidentManager
   并把成功、未找到或读取异常状态显式注入 Deep state。
 - IncidentManager 只规范化已注入的任务事实；手动 SSE 没有任务事实时会安全降级。
 - CorrelationContext 只把已注入的同组告警和 Wiki 历史经验转换为 Evidence，不执行 IO。
-- EvidencePlan 使用确定性关键词规则决定派遣哪些专业 Agent。图结构固定为四路 fan-out，
+- EvidencePlan 在单轮模式下使用关键词，自主模式下仅编译已通过校验的定向任务。图结构固定为四路 fan-out，
   未被派遣的节点通过 Guard 跳过，不调用 LLM。
 
 ### 专业 Agent
@@ -141,7 +146,10 @@ IncidentManager
 传播。单个 Agent 失败时会返回带 `error_type` 的 Evidence，避免整张图因一个数据源失败而中断。
 
 deep 图的装配入口为 `app/workflows/deep/graph.py`，共享状态位于
-`app/workflows/deep/state.py`，专属 Prompt 位于 `app/workflows/deep/prompts.py`，各节点实现集中在 `app/workflows/deep/nodes/`。
+`app/workflows/deep/state.py`，专属 Prompt 位于 `app/workflows/deep/prompts.py`，各节点实现集中在
+`app/workflows/deep/nodes/`；自主调查的提案模型、收敛策略、控制节点与受限探针分别位于
+`app/workflows/deep/investigation.py`、`app/workflows/deep/investigation_policy.py`、
+`app/workflows/deep/nodes/investigation_controller.py` 和 `app/workflows/deep/specialists/probes.py`。
 
 专业 Agent 从统一基础工具目录（`app/ai/tools/loader.py`）按只读白名单切片，并通过
 `evaluate_tools_for_allowlist` 接入与 fast 一致的 `PermissionMode` 决策和 `ExecutionContext`
@@ -149,14 +157,18 @@ deep 图的装配入口为 `app/workflows/deep/graph.py`，共享状态位于
 
 ### 归并、RCA 与处置
 
-- EvidenceReducer 使用确定性分数归并候选：现场指标和基础设施证据优先，知识检索作为辅助。
-- RCAJudge 只读取候选摘要和 Evidence 引用，不直接吞入全部原始工具输出；LLM 失败时有确定性回退。
+- EvidenceReducer 单轮按类型排序，多轮增量归并同目标、同窗口的有效观测。失败和知识检索不计入根因支持引用。
+- 单轮 RCAJudge 只提出待验证假设；模型失败或引用无效时不给出确定根因。自主模式由控制器使用模型复核，
+  RCAJudge 在终局按领域规则再次校验。证据不足和待验证报告仅保留只读建议，不自动写入 Wiki。
 - RemediationPlanner 生成建议，不直接执行处置。包含写入风险的建议必须标记人工确认。
 - ReportAgent 输出引用 Evidence 的结构化 Markdown 报告。
 
 deep 图内部使用 `ev_0` 这类内存引用关联 Evidence；后台任务的审计路径
 （`app/workflows/diagnosis/audit_runner.py::run_diagnosis_with_audit`）会将专业 Agent 产出的 `evidence`、
 `candidates`、`rca`、`remediation` 与最终 `report` 完整持久化到 Postgres 事实库。
+自主模式多轮重复 `evidence_plan/evidence/candidates`；新增 `investigation_review` 事件。
+Worker 保存 `investigation_plan/investigation_review` 过程证据，按 `investigation_id` 区分重试，
+仅使用同一次调查的 `ref` 对应报告引用，不能按入库顺序推断。工具审计携带 `check_id`。
 诊断完成后的 LLM Wiki 沉淀由 `app/workflows/diagnosis/wiki_hooks.py` 运行在受控后台任务中，与核心诊断超时解耦，进程退出时由
 `app/bootstrap.py` 优雅等待收尾。
 

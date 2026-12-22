@@ -1,15 +1,13 @@
-"""RCAJudge：只根据候选和 Evidence summary 判定根因。
-
-RCAJudge 不读取工具原文、不调用工具，只做一次 LLM 判断；LLM 不可用或输出
-无法解析时，回退到 EvidenceReducer 已排序的第一候选。
-"""
+"""单轮使用模型，调查模式仅校验终局；无有效引用时不猜根因。"""
 
 import json
+import math
 from typing import Any
 
 from loguru import logger
 
 from app.workflows.deep.state import DeepDiagnosisState
+from app.workflows.deep.nodes.evidence_reducer import evidence_kind, ref_for
 from app.domain.evidence.models import EvidenceSource
 from app.workflows.deep.prompts import RCA_SYSTEM_PROMPT as _RCA_SYSTEM_PROMPT
 from app.workflows.transitions import DEEP_RCA_JUDGED, make_transition
@@ -29,11 +27,7 @@ def _build_rca_user_prompt(
         )
     lines.extend(["", "关键证据 summary (按 ev_i 引用; 不展示 content 原文):"])
     for index, evidence in enumerate(evidences):
-        is_error = bool(
-            (evidence.get("metadata") or {}).get("error_type")
-            or (evidence.get("content") or {}).get("error")
-        )
-        marker = " [ERROR]" if is_error else ""
+        marker = f" [{evidence_kind(evidence)}]"
         lines.append(
             f"  ev_{index}{marker}: source={evidence.get('source', '')} "
             f"type={evidence.get('type', '')}\n"
@@ -62,14 +56,13 @@ def _parse_rca_json(text: str) -> dict[str, Any]:
 def _rca_fallback(
     candidates: list[dict[str, Any]], reason: str
 ) -> dict[str, Any]:
-    """LLM 失败时取 Reducer 第一候选，保持 deep 图可收敛。"""
-    top = candidates[0] if candidates else {}
     return {
-        "root_cause": str(top.get("candidate") or "(无候选可定)"),
+        "root_cause": "证据不足，无法判定根因",
         "ranked_candidates": [item.get("candidate", "") for item in candidates],
-        "supporting_evidence_ids": list(top.get("evidence_ids") or []),
-        "reasoning": f"(确定性兜底: {reason}; 取 Reducer 评分最高候选)",
-        "confidence": float(top.get("support_score") or 0.0),
+        "supporting_evidence_ids": [],
+        "reasoning": f"无法完成根因复核：{reason}",
+        "confidence": None,
+        "verdict": "inconclusive",
         "via": "fallback",
     }
 
@@ -86,20 +79,23 @@ def _rca_evidence(rca: dict[str, Any]) -> dict[str, Any]:
 
 
 async def rca_judge_node(state: DeepDiagnosisState) -> DeepDiagnosisState:
-    """使用一次 LLM 判断，任何失败都走确定性 fallback。"""
+    """终局只执行一次，候选权重不作为模型置信度。"""
     candidates = state.get("candidates") or []
     evidences = state.get("evidences") or []
-    if not candidates:
+    if state.get("investigation_id"):
+        from app.workflows.deep.investigation_policy import finalize
+
+        rca = finalize(state)
+        return {
+            "rca": rca,
+            "transition_history": [make_transition("rca_judge", DEEP_RCA_JUDGED, rca["verdict"])],
+        }
+    kinds = {ref_for(i, e): evidence_kind(e) for i, e in enumerate(evidences)}
+    if not candidates or "fact" not in kinds.values():
         # 所有 Evidence 都失败或没有可用摘要时，仍产出可解释的空 RCA。
         logger.warning("[deep] RCAJudge: 无候选, 跳过")
-        rca = {
-            "root_cause": "(无候选)",
-            "ranked_candidates": [],
-            "supporting_evidence_ids": [],
-            "reasoning": "EvidenceReducer 未产候选 (可能所有 Evidence 都标 error)",
-            "confidence": 0.0,
-            "via": "empty",
-        }
+        rca = _rca_fallback(candidates, "没有有效现场证据")
+        rca.update(via="empty", gap_refs=[r for r, k in kinds.items() if k == "gap"])
         return {
             "rca": rca,
             "evidences": [_rca_evidence(rca)],
@@ -126,24 +122,26 @@ async def rca_judge_node(state: DeepDiagnosisState) -> DeepDiagnosisState:
         )
         raw = getattr(response, "content", "") or ""
         parsed = _parse_rca_json(raw if isinstance(raw, str) else str(raw))
+        requested = parsed.get("supporting_evidence_ids", [])
+        if not isinstance(requested, list):
+            raise ValueError("invalid evidence ids")
+        refs = list(dict.fromkeys(r for r in requested if isinstance(r, str) and kinds.get(r) == "fact"))
+        confidence = parsed.get("confidence")
+        if confidence is not None and (type(confidence) not in (float, int) or
+                                       not math.isfinite(confidence) or not 0 <= confidence <= 1):
+            raise ValueError("invalid confidence")
+        cause = str(parsed.get("root_cause") or "").strip()[:500]
+        usable = bool(refs and cause and confidence != 0)
         rca = {
-            "root_cause": str(parsed.get("root_cause") or "")[:500]
-            or candidates[0].get("candidate", ""),
+            "root_cause": cause if usable else "证据不足，无法判定根因",
             "ranked_candidates": list(
                 parsed.get("ranked_candidates")
                 or [item.get("candidate", "") for item in candidates]
             ),
-            "supporting_evidence_ids": list(
-                parsed.get("supporting_evidence_ids")
-                or candidates[0].get("evidence_ids")
-                or []
-            ),
-            "reasoning": str(parsed.get("reasoning") or "")[:600],
-            "confidence": float(
-                parsed.get("confidence")
-                or candidates[0].get("support_score")
-                or 0.0
-            ),
+            "supporting_evidence_ids": refs if usable else [],
+            "reasoning": str(parsed.get("reasoning") or "")[:600] if usable else "缺少可验证的根因引用",
+            "confidence": confidence if usable or confidence == 0 else None,
+            "verdict": "tentative" if usable else "inconclusive",
             "via": via,
         }
         logger.info(
@@ -152,10 +150,11 @@ async def rca_judge_node(state: DeepDiagnosisState) -> DeepDiagnosisState:
         )
     except Exception as exc:
         # Provider、解析或配置任一失败都不能击穿整张 deep 图。
-        logger.exception(f"[deep] RCAJudge LLM failed, fallback: {exc}")
+        logger.warning(f"[deep] RCAJudge unavailable: {type(exc).__name__}")
         via = "fallback"
         rca = _rca_fallback(candidates, type(exc).__name__)
 
+    rca["gap_refs"] = [r for r, k in kinds.items() if k == "gap"]
     return {
         "rca": rca,
         "evidences": [_rca_evidence(rca)],
@@ -163,7 +162,7 @@ async def rca_judge_node(state: DeepDiagnosisState) -> DeepDiagnosisState:
             make_transition(
                 "rca_judge",
                 DEEP_RCA_JUDGED,
-                f"via={via} conf={rca['confidence']:.2f}",
+                f"via={via} conf={rca['confidence']}",
             )
         ],
     }

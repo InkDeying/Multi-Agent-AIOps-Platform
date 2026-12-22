@@ -180,38 +180,46 @@ function Start-PythonProcess {
     }
 }
 
-function Resolve-PostgresPort {
-    param([string]$EnvFile)
+function Resolve-EnvPort {
+    param(
+        [string]$EnvFile,
+        [string]$PortKey,
+        [string]$UrlKey = "",
+        [int]$DefaultPort
+    )
 
     if (-not (Test-Path -LiteralPath $EnvFile)) {
-        return 5432
+        return $DefaultPort
     }
 
-    $dbUrlPort = 0
+    $urlPort = 0
     foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
         $trimmed = $line.Trim()
         if (-not $trimmed -or $trimmed.StartsWith("#")) {
             continue
         }
-        if ($trimmed -match '^POSTGRES_PORT\s*=\s*["'']?(\d+)') {
+        if ($trimmed -match ("^" + [regex]::Escape($PortKey) + '\s*=\s*["'']?(\d+)')) {
             return [int]$Matches[1]
         }
-        if ($trimmed -match '^DATABASE_URL\s*=.*:(\d+)/') {
-            $dbUrlPort = [int]$Matches[1]
+        if ($UrlKey -and $trimmed -match ("^" + [regex]::Escape($UrlKey) + '\s*=.*:(\d+)(?:/|["'']|$)')) {
+            $urlPort = [int]$Matches[1]
         }
     }
 
-    if ($dbUrlPort -gt 0) {
-        return $dbUrlPort
+    if ($urlPort -gt 0) {
+        return $urlPort
     }
-    return 5432
+    return $DefaultPort
 }
 
 $envFile = Join-Path $ProjectRoot ".env"
 if (-not (Test-Path -LiteralPath $envFile)) {
     throw ".env not found. Create it from .env.example and configure providers first."
 }
-$postgresPort = Resolve-PostgresPort -EnvFile $envFile
+$redisPort = Resolve-EnvPort -EnvFile $envFile -PortKey "REDIS_PORT" -UrlKey "REDIS_URL" -DefaultPort 6379
+$postgresPort = Resolve-EnvPort -EnvFile $envFile -PortKey "POSTGRES_PORT" -UrlKey "DATABASE_URL" -DefaultPort 5432
+$milvusPort = Resolve-EnvPort -EnvFile $envFile -PortKey "MILVUS_PORT" -DefaultPort 19530
+$websearchPort = Resolve-EnvPort -EnvFile $envFile -PortKey "OPEN_WEBSEARCH_PORT" -UrlKey "OPEN_WEBSEARCH_BASE_URL" -DefaultPort 3310
 
 $script:Python = Resolve-PythonPath -RequestedPath $PythonPath
 Write-Host "[run_all] project=$ProjectRoot"
@@ -233,10 +241,10 @@ if (-not $SkipInfra) {
         throw "Docker infrastructure startup failed. Run 'docker compose ps -a' and inspect the service logs."
     }
 
-    Wait-TcpPort -Name "Redis" -Port 6379 -TimeoutSec 45 | Out-Null
+    Wait-TcpPort -Name "Redis" -Port $redisPort -TimeoutSec 45 | Out-Null
     Wait-TcpPort -Name "Postgres" -Port $postgresPort -TimeoutSec 45 | Out-Null
-    Wait-TcpPort -Name "Milvus" -Port 19530 -TimeoutSec 120 | Out-Null
-    Wait-TcpPort -Name "open-webSearch" -Port 3310 -TimeoutSec 120 | Out-Null
+    Wait-TcpPort -Name "Milvus" -Port $milvusPort -TimeoutSec 120 | Out-Null
+    Wait-TcpPort -Name "open-webSearch" -Port $websearchPort -TimeoutSec 120 | Out-Null
 } else {
     Write-Host "[skip] Docker infrastructure startup disabled" -ForegroundColor DarkYellow
 }

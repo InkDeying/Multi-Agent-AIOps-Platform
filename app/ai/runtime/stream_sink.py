@@ -10,6 +10,8 @@ LangGraph graph.astream() 只产出节点级事件, Executor 内部 LLM 的 toke
   - tool_runner 每次流式输出调 await emit({...}).
   - diagnosis_runner 主循环 merge 自己的 "node event" 和 queue 里的 "token event",
     统一 yield 给 SSE.
+  - 自主调查受限检查通过 ``scoped_check(**tags)`` / ``in_scoped_check()`` 绑定检查标识:
+    抑制专家中间 ``step_token`` 外泄，同时为 ``tool_call`` 事件打上检查标签以便审计回溯。
 
 为什么放 app/ai/runtime/ 而不是 app/workflows/:
   本质是底层"事件总线"工具, 与 policy / react_loop 同层。原先放 workflows/
@@ -19,6 +21,7 @@ LangGraph graph.astream() 只产出节点级事件, Executor 内部 LLM 的 toke
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Optional
 
@@ -31,6 +34,21 @@ _sink_block_var: ContextVar[bool] = ContextVar(
     "executor_stream_sink_block", default=False
 )
 _step_var: ContextVar[int] = ContextVar("executor_current_step", default=0)
+_check_var: ContextVar[dict | None] = ContextVar("executor_check", default=None)
+
+
+@contextmanager
+def scoped_check(**tags):
+    """子任务独立绑定检查标识，专家私有输出不转发给调用方。"""
+    token = _check_var.set(tags)
+    try:
+        yield
+    finally:
+        _check_var.reset(token)
+
+
+def in_scoped_check() -> bool:
+    return _check_var.get() is not None
 
 
 def set_sink(
@@ -74,6 +92,14 @@ async def emit(event: Dict[str, Any]) -> None:
     from loguru import logger  # 放函数内避免循环 import
 
     q = _sink_var.get()
+    tags = _check_var.get()
+    if tags:
+        if event.get("type") == "step_token":
+            return
+        event.update(tags)
+        if q is not None and event.get("type") == "tool_call":
+            await q.put(event)
+            return
     if q is None:
         _miss_count += 1
         # 前 5 次 + 每 20 次打一条, 避免日志爆炸

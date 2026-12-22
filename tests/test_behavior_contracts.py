@@ -230,7 +230,7 @@ class DiagnosisContractTests(unittest.TestCase):
                 {
                     "candidate": "CPU 99%",
                     "support_score": 1.0,
-                    "evidence_ids": ["ev_0", "ev_2"],
+                    "evidence_ids": ["ev_0"],
                     "source": "metric",
                     "type": "metric_snapshot",
                     "agent": "metric_agent",
@@ -238,7 +238,7 @@ class DiagnosisContractTests(unittest.TestCase):
                 {
                     "candidate": "timeout",
                     "support_score": 0.85,
-                    "evidence_ids": ["ev_1", "ev_2"],
+                    "evidence_ids": ["ev_1"],
                     "source": "log",
                     "type": "log_excerpt",
                     "agent": "log_agent",

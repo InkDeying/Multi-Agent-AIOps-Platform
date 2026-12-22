@@ -1,0 +1,261 @@
+{
+  "mode": "ragas",
+  "rows": 5,
+  "retrieve_k": 30,
+  "bm25_weight": 0.4,
+  "rrf_k": 60,
+  "elapsed_sec": 215.17229810000208,
+  "averages": {
+    "faithfulness": 0.8694736842105263,
+    "answer_relevancy": 0.9573768432876436,
+    "context_precision": 0.9999999999233333,
+    "context_recall": 0.95
+  },
+  "openevals_enabled": true,
+  "openevals_averages": {
+    "groundedness": 1.0,
+    "helpfulness": 0.9099999999999999
+  },
+  "details": [
+    {
+      "id": "ragas-redis-01",
+      "scenario": "Redis",
+      "question": "Redis 连接池耗尽导致 5xx 升高,应该先看哪些指标和命令?",
+      "ground_truth": "先看 redis-cli INFO clients 的 connected_clients、blocked_clients,再比较 CONFIG GET maxclients; 用 CLIENT LIST 查 idle 很高或 age 很长的连接; 应用侧检查连接池 active/idle/waiters、borrow latency 和连接是否 finally close; 紧急可临时调大 maxclients 并修复连接泄漏。",
+      "answer": "Redis 连接池耗尽导致 5xx 升高时，应先看 Redis 服务端连接数、客户端连接列表、应用侧连接池指标，以及 Redis 慢日志和命令统计。\n\n- 查看 Redis 服务端连接数：执行 `redis-cli INFO clients` 和 `redis-cli CONFIG GET maxclients`，重点比较 `connected_clients` 与 `maxclients`，同时关注 `blocked_clients`，因为连接池耗尽时 `connected_clients` 会接近 `maxclients`。\n- 查找连接不释放的客户端：执行 `redis-cli CLIENT LIST`，关注 `addr`、`name`、`age`、`idle`、`cmd`，因为大量 `idle` 很高的连接通常说明应用侧未释放连接或连接池配置过大。\n- 排查应用侧连接池指标：查看 active、idle、waiters、borrow latency，因为需要确认是否存在长事务、pipeline 风暴、阻塞命令导致连接长时间占用。\n- 关联 Redis 慢日志和 CPU：执行 `redis-cli SLOWLOG GET 20` 和 `redis-cli INFO commandstats`，用于排查慢命令或阻塞命令是否让连接长期占用。",
+      "contexts": [
+        "## 来源 1 | oncall_eval_runbooks.md | 章节: OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高\n## Redis 故障  \n### Redis 连接池耗尽导致 5xx 升高  \n#### 现象\n- 应用侧 5xx、Redis timeout、`Could not get a resource from the pool`、`ERR max number of clients reached` 增多。\n- Redis 服务端 `connected_clients` 接近 `maxclients`，或应用连接池 active 长时间接近 maxActive。  \n#### 排查步骤\n1. 看 Redis 服务端连接数。\n```bash\nredis-cli INFO clients\nredis-cli CONFIG GET maxclients\n```\n重点比较 `connected_clients` 与 `maxclients`，同时关注 `blocked_clients`。\n2. 找连接不释放的客户端。\n```bash\nredis-cli CLIENT LIST\n```\n关注 `addr`、`name`、`age`、`idle`、`cmd`。大量 `idle` 很高的连接通常说明应用侧未释放连接或连接池配置过大。\n3. 排查应用侧连接池。\n- Java 常见检查 Jedis/Lettuce/Hikari 配置，确认 borrow 后是否 finally close。\n- 看连接池指标: active、idle、waiters、borrow latency。\n- 检查是否有长事务、pipeline 风暴、阻塞命令导致连接长时间占用。\n4. 关联 Redis 慢日志和 CPU。\n```bash\nredis-cli SLOWLOG GET 20\nredis-cli INFO commandstats\n```  \n#### 处置\n- 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。\n- 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。\n- 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。",
+        "## 来源 2 | awesome-prometheus-alerts/0212__redis__redis-not-enough-connections.md | 章节: Redis not enough connections / PromQL 查询\n## PromQL 查询  \n```promql\nredis_connected_clients < 5\n```",
+        "## 来源 3 | oncall_eval_runbooks.md | 章节: OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏\n### Redis CLIENT LIST idle 高连接泄漏  \n#### 现象\n- `redis-cli CLIENT LIST` 里同一批应用地址连接数量异常多，`age` 很大且 `idle` 持续升高。\n- 应用报 Redis timeout、连接池 waiters 增加，但 Redis QPS 未必同步升高。  \n#### 排查步骤\n1. 按 `addr`、`name`、`cmd` 聚合同一应用实例的连接，确认是不是连接池未归还。\n2. 对比应用连接池 active、idle、maxActive、borrow latency，看是否存在 borrow 后没有 close 的代码路径。\n3. 检查 pipeline、事务、阻塞命令或慢命令是否让连接长期占用。\n4. Java 客户端重点看 Jedis 是否 finally close，Lettuce 是否复用连接过度或异步 future 未消费。  \n#### 处置\n- 先限流或重启异常应用实例释放泄漏连接。\n- 将连接池上限控制在服务端 `maxclients` 可承受范围内，避免所有实例叠加后打满 Redis。\n- 修复连接生命周期，增加连接池 waiters、borrow timeout、idle age 的应用侧告警。"
+      ],
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高] #### 处置 - 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。 - 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。 - 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。",
+          "score": 0.8686,
+          "parent_id": "819e952b87c6"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0212__redis__redis-not-enough-connections.md",
+          "chapter": "Redis not enough connections / PromQL 查询",
+          "preview": "[Redis not enough connections / PromQL 查询] ## PromQL 查询   ```promql redis_connected_clients < 5 ```",
+          "score": 0.1914,
+          "parent_id": "926f7aee1f53"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏] ### Redis CLIENT LIST idle 高连接泄漏   #### 现象 - `redis-cli CLIENT LIST` 里同一批应用地址连接数量异常多，`age` 很大且 `idle` 持续升高。 - 应用报 Redis timeout、连接池 waiters 增加，但 Redis QPS 未必同步升高。   #### 排查步骤 ...",
+          "score": 0.1912,
+          "parent_id": "89ef88390b40"
+        }
+      ],
+      "scores": {
+        "faithfulness": 0.8,
+        "answer_relevancy": 0.9425649299820179,
+        "context_precision": 0.9999999999666667,
+        "context_recall": 1.0
+      },
+      "openevals": {
+        "groundedness": 1.0,
+        "helpfulness": 1.0,
+        "groundedness_reason": "The output directly follows the retrieved context from the Redis connection pool exhaustion runbook. It accurately lists the four main investigation steps: checking server-side connections with redis-cli INFO clients and CONFIG GET maxclients, examining CLIENT LIST for idle connections, reviewing application-side connection pool metrics, and correlating with slowlog and commandstats. All claims are supported by the context, with no unsupported additions or contradictions.",
+        "helpfulness_reason": "The output directly addresses the question by listing the key metrics and commands to check when Redis connection pool exhaustion causes 5xx errors. It covers server-side connection counts, client connection details, application-side pool metrics, and slow log/command stats, providing specific commands and what to look for in each. The response is accurate, relevant, and appropriately detailed for the query's scope.",
+        "error": false
+      }
+    },
+    {
+      "id": "ragas-redis-02",
+      "scenario": "Redis",
+      "question": "Redis 报 OOM command not allowed,怎么排查和止损?",
+      "ground_truth": "用 INFO memory 查看 used_memory、used_memory_peak、maxmemory、mem_fragmentation_ratio; 用 redis-cli --bigkeys 或 SCAN+MEMORY USAGE 定位大 key,不要用 KEYS; 检查 maxmemory-policy 和 key TTL 分布; 紧急可调大 maxmemory、UNLINK 无用大 key、切到 allkeys-lru; 长期补 TTL 和拆大 key。",
+      "answer": "Redis 报 `OOM command not allowed when used memory > 'maxmemory'` 时，先执行 `redis-cli INFO memory` 确认 `used_memory`、`used_memory_peak`、`maxmemory`、`mem_fragmentation_ratio`，以核实实际内存占用是否超过 maxmemory。  \n\n紧急止损可采取以下动作：  \n- 在宿主机内存足够时，用 `redis-cli CONFIG SET maxmemory 8gb` 临时上调 maxmemory，以恢复写操作。  \n- 删除明确无用的大 key，用 `redis-cli DEL <大 key 名字>` 或 `redis-cli UNLINK <大 key 名字>`，其中 UNLINK 可异步删除避免阻塞。  \n- 临时将淘汰策略调整为 `allkeys-lru`，让 Redis 自动腾出空间。  \n\n排查定位时，用 `redis-cli --bigkeys` 或 `redis-cli SCAN 0 COUNT 100` 定位大 key，绝不要在生产用 `KEYS` 命令；同时用 `redis-cli CONFIG GET maxmemory-policy` 检查淘汰策略，并用 `redis-cli INFO keyspace` 查看 keys / expires 比例，确认是否大量 key 未设 TTL。",
+      "contexts": [
+        "## 来源 1 | redis_oncall_sop.md | 章节: Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)\n## 第一章 内存类问题  \n### 1.1 内存使用率过高 (used_memory > 90% maxmemory)  \n#### 现象\n- 客户端报错 `OOM command not allowed when used memory > 'maxmemory'`\n- 写操作失败, 读操作可能正常\n- 连接被强制断开  \n#### 排查步骤\n1. **确认实际内存占用**\n```bash\nredis-cli INFO memory\n# 关注: used_memory, used_memory_peak, maxmemory, mem_fragmentation_ratio\n```  \n2. **定位大 Key (绝不要在生产用 KEYS 命令!)**\n```bash\n# 用 SCAN 替代 KEYS, 不阻塞主线程\nredis-cli --bigkeys\n# 或者用 SCAN + MEMORY USAGE\nredis-cli SCAN 0 COUNT 100\n```  \n3. **检查淘汰策略**\n```bash\nredis-cli CONFIG GET maxmemory-policy\n# 推荐: allkeys-lru (一般业务) / volatile-lru (设置了 TTL)\n```  \n4. **查看键过期分布**\n- 如果大量 key 没设 TTL → 业务侧要补\n- `redis-cli INFO keyspace` 看 keys / expires 比例  \n#### 处置方案  \n##### 紧急止损 (5 分钟内)\n1. 临时上调 maxmemory (前提是宿主机内存够)\n```bash\nredis-cli CONFIG SET maxmemory 8gb\n```\n2. 删除明确无用的大 key (例如废弃业务的缓存)\n```bash\nredis-cli DEL <大 key 名字>\n# 或异步删除避免阻塞\nredis-cli UNLINK <大 key 名字>\n```\n3. 临时调整淘汰策略为 `allkeys-lru` 让 Redis 自动腾空间  \n##### 长期优化\n1. 业务方审查写入逻辑, 给所有 key 设 TTL\n2. 大 key 拆分: 例如把一个百万元素的 ZSET 按 hash 分到 100 个小 ZSET\n3. 监控告警: 在 80% 阈值就告警, 不等 95%",
+        "## 来源 2 | oncall_eval_runbooks.md | 章节: OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高\n## Redis 故障  \n### Redis 连接池耗尽导致 5xx 升高  \n#### 现象\n- 应用侧 5xx、Redis timeout、`Could not get a resource from the pool`、`ERR max number of clients reached` 增多。\n- Redis 服务端 `connected_clients` 接近 `maxclients`，或应用连接池 active 长时间接近 maxActive。  \n#### 排查步骤\n1. 看 Redis 服务端连接数。\n```bash\nredis-cli INFO clients\nredis-cli CONFIG GET maxclients\n```\n重点比较 `connected_clients` 与 `maxclients`，同时关注 `blocked_clients`。\n2. 找连接不释放的客户端。\n```bash\nredis-cli CLIENT LIST\n```\n关注 `addr`、`name`、`age`、`idle`、`cmd`。大量 `idle` 很高的连接通常说明应用侧未释放连接或连接池配置过大。\n3. 排查应用侧连接池。\n- Java 常见检查 Jedis/Lettuce/Hikari 配置，确认 borrow 后是否 finally close。\n- 看连接池指标: active、idle、waiters、borrow latency。\n- 检查是否有长事务、pipeline 风暴、阻塞命令导致连接长时间占用。\n4. 关联 Redis 慢日志和 CPU。\n```bash\nredis-cli SLOWLOG GET 20\nredis-cli INFO commandstats\n```  \n#### 处置\n- 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。\n- 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。\n- 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。",
+        "## 来源 3 | oncall_eval_runbooks.md | 章节: OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏\n### Redis CLIENT LIST idle 高连接泄漏  \n#### 现象\n- `redis-cli CLIENT LIST` 里同一批应用地址连接数量异常多，`age` 很大且 `idle` 持续升高。\n- 应用报 Redis timeout、连接池 waiters 增加，但 Redis QPS 未必同步升高。  \n#### 排查步骤\n1. 按 `addr`、`name`、`cmd` 聚合同一应用实例的连接，确认是不是连接池未归还。\n2. 对比应用连接池 active、idle、maxActive、borrow latency，看是否存在 borrow 后没有 close 的代码路径。\n3. 检查 pipeline、事务、阻塞命令或慢命令是否让连接长期占用。\n4. Java 客户端重点看 Jedis 是否 finally close，Lettuce 是否复用连接过度或异步 future 未消费。  \n#### 处置\n- 先限流或重启异常应用实例释放泄漏连接。\n- 将连接池上限控制在服务端 `maxclients` 可承受范围内，避免所有实例叠加后打满 Redis。\n- 修复连接生命周期，增加连接池 waiters、borrow timeout、idle age 的应用侧告警。"
+      ],
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)] ## 第一章 内存类问题   ### 1.1 内存使用率过高 (used_memory > 90% maxmemory)   #### 现象 - 客户端报错 `OOM command not allowed when used memory > 'maxmemory'` - 写操作失败, 读操作可能正常 - 连接被强制断开  ...",
+          "score": 0.5843,
+          "parent_id": "aceb187305c5"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高] ## Redis 故障   ### Redis 连接池耗尽导致 5xx 升高   #### 现象 - 应用侧 5xx、Redis timeout、`Could not get a resource from the pool`、`ERR max number of clients reached` 增多。 - Redis 服务端 `connected_client...",
+          "score": 0.1714,
+          "parent_id": "819e952b87c6"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏] ### Redis CLIENT LIST idle 高连接泄漏   #### 现象 - `redis-cli CLIENT LIST` 里同一批应用地址连接数量异常多，`age` 很大且 `idle` 持续升高。 - 应用报 Redis timeout、连接池 waiters 增加，但 Redis QPS 未必同步升高。   #### 排查步骤 ...",
+          "score": 0.1672,
+          "parent_id": "89ef88390b40"
+        }
+      ],
+      "scores": {
+        "faithfulness": 0.9473684210526315,
+        "answer_relevancy": 0.9567370735838896,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "openevals": {
+        "groundedness": 1.0,
+        "helpfulness": 0.95,
+        "groundedness_reason": "The output is fully grounded in the retrieved context. It accurately reflects the OOM symptom, the INFO memory fields to check, the emergency mitigation steps (CONFIG SET maxmemory 8gb, DEL/UNLINK, allkeys-lru), and the investigation steps (--bigkeys, SCAN, avoiding KEYS, CONFIG GET maxmemory-policy, INFO keyspace for TTL ratio). All claims are directly supported by Source 1, with no unsupported additions or contradictions.",
+        "helpfulness_reason": "The output directly addresses the Redis OOM error with both immediate mitigation steps (adjusting maxmemory, deleting/unlinking large keys, changing eviction policy) and diagnostic steps (INFO memory, --bigkeys, SCAN, checking maxmemory-policy and keyspace). It is accurate, practical, and appropriately detailed for the query. Minor omissions: no mention of checking client output buffers or replica buffers, and no explicit warning about CONFIG SET not persisting across restarts, but overall highly relevant and useful.",
+        "error": false
+      }
+    },
+    {
+      "id": "ragas-redis-03",
+      "scenario": "Redis",
+      "question": "Redis mem_fragmentation_ratio 大于 1.5 怎么处理?",
+      "ground_truth": "INFO memory 确认 mem_fragmentation_ratio 和 used_memory_rss 是否远大于 used_memory; Redis 4.0+ 可开启 activedefrag yes; 低峰期可滚动重启实例释放碎片; 同时确认不是业务内存持续增长导致。",
+      "answer": "Redis mem_fragmentation_ratio 大于 1.5 时，可开启 Redis 4.0+ 的自动 defrag：执行 `redis-cli CONFIG SET activedefrag yes`。也可在低峰期重启实例；有副本时采用滚动重启。",
+      "contexts": [
+        "## 来源 1 | redis_oncall_sop.md | 章节: Redis On-Call SOP / 第一章 内存类问题 / 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)\n### 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)  \n#### 现象\n- INFO memory 看到 mem_fragmentation_ratio > 1.5\n- used_memory_rss 远大于 used_memory  \n#### 处置\n- Redis 4.0+ 开启自动 defrag:\n```bash\nredis-cli CONFIG SET activedefrag yes\n```\n- 或低峰期重启实例 (有副本时滚动重启)",
+        "## 来源 2 | redis_oncall_sop.md | 章节: Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)\n## 第一章 内存类问题  \n### 1.1 内存使用率过高 (used_memory > 90% maxmemory)  \n#### 现象\n- 客户端报错 `OOM command not allowed when used memory > 'maxmemory'`\n- 写操作失败, 读操作可能正常\n- 连接被强制断开  \n#### 排查步骤\n1. **确认实际内存占用**\n```bash\nredis-cli INFO memory\n# 关注: used_memory, used_memory_peak, maxmemory, mem_fragmentation_ratio\n```  \n2. **定位大 Key (绝不要在生产用 KEYS 命令!)**\n```bash\n# 用 SCAN 替代 KEYS, 不阻塞主线程\nredis-cli --bigkeys\n# 或者用 SCAN + MEMORY USAGE\nredis-cli SCAN 0 COUNT 100\n```  \n3. **检查淘汰策略**\n```bash\nredis-cli CONFIG GET maxmemory-policy\n# 推荐: allkeys-lru (一般业务) / volatile-lru (设置了 TTL)\n```  \n4. **查看键过期分布**\n- 如果大量 key 没设 TTL → 业务侧要补\n- `redis-cli INFO keyspace` 看 keys / expires 比例  \n#### 处置方案  \n##### 紧急止损 (5 分钟内)\n1. 临时上调 maxmemory (前提是宿主机内存够)\n```bash\nredis-cli CONFIG SET maxmemory 8gb\n```\n2. 删除明确无用的大 key (例如废弃业务的缓存)\n```bash\nredis-cli DEL <大 key 名字>\n# 或异步删除避免阻塞\nredis-cli UNLINK <大 key 名字>\n```\n3. 临时调整淘汰策略为 `allkeys-lru` 让 Redis 自动腾空间  \n##### 长期优化\n1. 业务方审查写入逻辑, 给所有 key 设 TTL\n2. 大 key 拆分: 例如把一个百万元素的 ZSET 按 hash 分到 100 个小 ZSET\n3. 监控告警: 在 80% 阈值就告警, 不等 95%",
+        "## 来源 3 | awesome-prometheus-alerts/0637__gitlab-ci__gitlab-ruby-heap-fragmentation.md | 章节: GitLab Ruby heap fragmentation / 处理建议 / Comments\n## 处理建议 / Comments  \nHeap fragmentation above 50% means a significant amount of memory is wasted.\nA Puma worker restart may help reclaim memory."
+      ],
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)] ### 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)   #### 现象 - INFO memory 看到 mem_fragmentation_ratio > 1.5 - used_memory_rss 远大于 used_memory   #### 处置 - Redis 4.0+ ...",
+          "score": 0.8464,
+          "parent_id": "21f1751296ce"
+        },
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)] ## 第一章 内存类问题   ### 1.1 内存使用率过高 (used_memory > 90% maxmemory)   #### 现象 - 客户端报错 `OOM command not allowed when used memory > 'maxmemory'` - 写操作失败, 读操作可能正常 - 连接被强制断开  ...",
+          "score": 0.2618,
+          "parent_id": "aceb187305c5"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0637__gitlab-ci__gitlab-ruby-heap-fragmentation.md",
+          "chapter": "GitLab Ruby heap fragmentation / 处理建议 / Comments",
+          "preview": "[GitLab Ruby heap fragmentation / 处理建议 / Comments] ## 处理建议 / Comments   Heap fragmentation above 50% means a significant amount of memory is wasted. A Puma worker restart may help reclaim memory.",
+          "score": 0.1709,
+          "parent_id": "7839fe53b105"
+        }
+      ],
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9736472918078156,
+        "context_precision": 0.9999999999,
+        "context_recall": 0.75
+      },
+      "openevals": {
+        "groundedness": 1.0,
+        "helpfulness": 0.8,
+        "groundedness_reason": "The output directly matches the retrieved context from Source 1. It accurately states the condition (mem_fragmentation_ratio > 1.5), the remedy (CONFIG SET activedefrag yes for Redis 4.0+), and the alternative of restarting during low-peak with rolling restart when replicas exist. No unsupported claims or contradictions are present.",
+        "helpfulness_reason": "The output directly addresses the question by providing two practical solutions for high mem_fragmentation_ratio: enabling automatic defragmentation (Redis 4.0+) and restarting the instance during low-peak hours with rolling restarts if replicas exist. It is concise and relevant. However, it lacks additional helpful context such as explaining what the ratio means, potential causes, or other tuning options (e.g., jemalloc settings, active defrag parameters), which would make it more complete for users needing deeper guidance.",
+        "error": false
+      }
+    },
+    {
+      "id": "ragas-redis-04",
+      "scenario": "Redis",
+      "question": "Redis CPU 100%,如何定位是不是慢命令或大 key 导致?",
+      "ground_truth": "用 redis-cli --latency 看延迟,用 SLOWLOG GET 20 查慢命令,用 CLIENT LIST 找异常客户端或 pipeline 风暴; 关注 KEYS、SMEMBERS、HGETALL、大 key 全量操作和 Lua 脚本; 处置上先定位调用方停止异常命令,长期接入慢日志和 CPU 告警。",
+      "answer": "Redis CPU 100% 时，定位是否由慢命令或大 key 导致，可执行以下判断与动作：\n\n1. 用 `SLOWLOG GET 20` 拉取慢日志，以查看是否存在执行时间过长的命令。\n2. 用 `CLIENT LIST` 查看是否有异常连接或 pipeline 风暴，以定位发起方 IP 和端口。\n3. 结合常见原因判断：若慢日志中出现 KEYS 等阻塞命令、大 key 的 SMEMBERS / HGETALL 等全量操作，或 Lua 脚本执行时间过长，则说明可能是慢命令或大 key 导致。",
+      "contexts": [
+        "## 来源 1 | redis_oncall_sop.md | 章节: Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%\n## 第二章 性能类问题  \n### 2.1 CPU 100%  \n#### 排查\n1. 用 `redis-cli --latency` 看延迟\n2. `SLOWLOG GET 20` 拉慢日志\n3. `CLIENT LIST` 看是否有异常连接 / pipeline 风暴  \n#### 常见原因\n- KEYS 等阻塞命令被业务调用\n- 大 key 的 SMEMBERS / HGETALL 等全量操作\n- 持久化 (BGSAVE) 与高 QPS 叠加\n- Lua 脚本执行时间过长  \n#### 处置\n- 立即定位发起方 (CLIENT LIST 看 IP 端口)\n- 联系业务方紧急停止\n- 长期: 接入慢日志告警, 设 CPU 阈值告警",
+        "## 来源 2 | mysql_oncall_sop.md | 章节: MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%\n## 第一章 性能类问题  \n### 1.1 CPU 持续 100%  \n#### 现象\n- 业务侧大量超时\n- show processlist 看到大量 Running 状态查询  \n#### 排查步骤  \n1. **查看活跃会话**\n```sql\nSHOW FULL PROCESSLIST;\n-- 关注 Time 长 + State='Sending data'/'Copying to tmp table' 的会话\n```  \n2. **看慢查询日志**\n```bash\ntail -1000 /var/log/mysql/slow.log | grep -A 5 \"Query_time:\"\n```\n关注 `rows_examined` 远大于 `rows_sent` 的查询。  \n3. **定位 Top SQL**\n```sql\nSELECT digest_text, count_star, avg_timer_wait/1e9 as avg_ms\nFROM performance_schema.events_statements_summary_by_digest\nORDER BY sum_timer_wait DESC LIMIT 10;\n```  \n4. **看锁等待**\n```sql\nSELECT * FROM information_schema.innodb_trx\nWHERE trx_state='LOCK WAIT';\n```  \n#### 处置  \n##### 紧急\n1. KILL 异常长事务\n```sql\nKILL 12345;\n```\n2. 如果是某条 SQL 拖垮全库, 临时加 hint 或回滚发布  \n##### 长期\n- 给慢查询加索引\n- 大表分库分表\n- 业务高峰前做 EXPLAIN 自检",
+        "## 来源 3 | oncall_eval_runbooks.md | 章节: OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%\n## Linux 主机故障  \n### CPU 飙到 100%  \n#### 排查步骤\n1. 用 `top` 或 `htop` 找占用最高进程，区分 `%us`、`%sy`、`%wa`。\n2. 用 `pidstat` 找线程级热点。\n```bash\npidstat -u -t -p <pid> 1\n```\n3. 将线程 ID 转十六进制，对 Java 进程配合 `jstack`。\n```bash\nprintf \"%x\\n\" <tid>\njstack <pid> | grep -A 30 nid=0x...\n```\n4. 原生进程用 `perf top`，Python 用 `py-spy top`，Go 用 pprof。  \n#### 处置\n- 用户态 CPU 高: 定位热点函数，临时扩容或回滚异常版本。\n- 内核态 CPU 高: 检查系统调用、网络包、锁竞争。\n- IO wait 高: 不是纯 CPU 问题，转查磁盘或网络 IO。"
+      ],
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%",
+          "preview": "[Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%] ## 第二章 性能类问题   ### 2.1 CPU 100%   #### 排查 1. 用 `redis-cli --latency` 看延迟 2. `SLOWLOG GET 20` 拉慢日志 3. `CLIENT LIST` 看是否有异常连接 / pipeline 风暴   #### 常见原因 - KEYS 等阻塞命令被业务调用 - 大 key 的 SMEMBERS / HGET...",
+          "score": 0.7821,
+          "parent_id": "27cd97c848b3"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter": "MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%",
+          "preview": "[MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%] ## 第一章 性能类问题   ### 1.1 CPU 持续 100%   #### 现象 - 业务侧大量超时 - show processlist 看到大量 Running 状态查询   #### 排查步骤   1. **查看活跃会话** ```sql SHOW FULL PROCESSLIST; -- 关注 Time 长 + State='Sending data'/'Cop...",
+          "score": 0.1782,
+          "parent_id": "4f99c7f232c7"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%] ## Linux 主机故障   ### CPU 飙到 100%   #### 排查步骤 1. 用 `top` 或 `htop` 找占用最高进程，区分 `%us`、`%sy`、`%wa`。 2. 用 `pidstat` 找线程级热点。 ```bash pidstat -u -t -p <pid> 1 ``` 3. 将线程 ID 转十六进制，对 Java 进程配合 `jstack`...",
+          "score": 0.1755,
+          "parent_id": "fd775e20ec97"
+        }
+      ],
+      "scores": {
+        "faithfulness": 0.6,
+        "answer_relevancy": 0.9906318021887722,
+        "context_precision": 0.9999999999,
+        "context_recall": 1.0
+      },
+      "openevals": {
+        "groundedness": 1.0,
+        "helpfulness": 0.9,
+        "groundedness_reason": "输出内容完全基于上下文中的 Redis CPU 100% 排查章节，准确引用了 SLOWLOG GET 20、CLIENT LIST 以及 KEYS、SMEMBERS/HGETALL、Lua 脚本等常见原因，未引入外部信息或偏离上下文。",
+        "helpfulness_reason": "The output directly addresses the question by providing concrete Redis commands (SLOWLOG GET, CLIENT LIST) and explaining how to identify slow commands or big keys. It is relevant, accurate, and appropriately detailed for the query's scope. Minor limitation: it does not mention additional diagnostic methods like INFO commandstats, latency monitoring, or memory usage analysis for big keys, but the core answer is solid.",
+        "error": false
+      }
+    },
+    {
+      "id": "ragas-redis-05",
+      "scenario": "Redis",
+      "question": "Redis 大 key 风险怎么排查,线上为什么不能直接 KEYS?",
+      "ground_truth": "不能用 KEYS 因为会阻塞 Redis 主线程; 应使用 redis-cli --bigkeys 或 SCAN 分批扫描,必要时结合 MEMORY USAGE; 找到无用大 key 用 UNLINK 异步删除; 长期把大集合拆分并为缓存 key 设置 TTL。",
+      "answer": "Redis 大 key 风险可通过 `redis-cli --bigkeys` 或 `SCAN + MEMORY USAGE` 排查，且排查时绝不要在生产用 `KEYS` 命令，因为 `KEYS` 会阻塞主线程。  \n大 key 的常见风险包括 `SMEMBERS` / `HGETALL` 等全量操作导致 CPU 100%，以及内存使用率过高时写操作失败、客户端报 `OOM command not allowed when used memory > 'maxmemory'`。  \n长期优化上，可将大 key 拆分，例如把一个百万元素的 ZSET 按 hash 分到 100 个小 ZSET。",
+      "contexts": [
+        "## 来源 1 | redis_oncall_sop.md | 章节: Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)\n## 第一章 内存类问题  \n### 1.1 内存使用率过高 (used_memory > 90% maxmemory)  \n#### 现象\n- 客户端报错 `OOM command not allowed when used memory > 'maxmemory'`\n- 写操作失败, 读操作可能正常\n- 连接被强制断开  \n#### 排查步骤\n1. **确认实际内存占用**\n```bash\nredis-cli INFO memory\n# 关注: used_memory, used_memory_peak, maxmemory, mem_fragmentation_ratio\n```  \n2. **定位大 Key (绝不要在生产用 KEYS 命令!)**\n```bash\n# 用 SCAN 替代 KEYS, 不阻塞主线程\nredis-cli --bigkeys\n# 或者用 SCAN + MEMORY USAGE\nredis-cli SCAN 0 COUNT 100\n```  \n3. **检查淘汰策略**\n```bash\nredis-cli CONFIG GET maxmemory-policy\n# 推荐: allkeys-lru (一般业务) / volatile-lru (设置了 TTL)\n```  \n4. **查看键过期分布**\n- 如果大量 key 没设 TTL → 业务侧要补\n- `redis-cli INFO keyspace` 看 keys / expires 比例  \n#### 处置方案  \n##### 紧急止损 (5 分钟内)\n1. 临时上调 maxmemory (前提是宿主机内存够)\n```bash\nredis-cli CONFIG SET maxmemory 8gb\n```\n2. 删除明确无用的大 key (例如废弃业务的缓存)\n```bash\nredis-cli DEL <大 key 名字>\n# 或异步删除避免阻塞\nredis-cli UNLINK <大 key 名字>\n```\n3. 临时调整淘汰策略为 `allkeys-lru` 让 Redis 自动腾空间  \n##### 长期优化\n1. 业务方审查写入逻辑, 给所有 key 设 TTL\n2. 大 key 拆分: 例如把一个百万元素的 ZSET 按 hash 分到 100 个小 ZSET\n3. 监控告警: 在 80% 阈值就告警, 不等 95%",
+        "## 来源 2 | redis_oncall_sop.md | 章节: Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%\n## 第二章 性能类问题  \n### 2.1 CPU 100%  \n#### 排查\n1. 用 `redis-cli --latency` 看延迟\n2. `SLOWLOG GET 20` 拉慢日志\n3. `CLIENT LIST` 看是否有异常连接 / pipeline 风暴  \n#### 常见原因\n- KEYS 等阻塞命令被业务调用\n- 大 key 的 SMEMBERS / HGETALL 等全量操作\n- 持久化 (BGSAVE) 与高 QPS 叠加\n- Lua 脚本执行时间过长  \n#### 处置\n- 立即定位发起方 (CLIENT LIST 看 IP 端口)\n- 联系业务方紧急停止\n- 长期: 接入慢日志告警, 设 CPU 阈值告警",
+        "## 来源 3 | oncall_eval_runbooks.md | 章节: OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高\n## Redis 故障  \n### Redis 连接池耗尽导致 5xx 升高  \n#### 现象\n- 应用侧 5xx、Redis timeout、`Could not get a resource from the pool`、`ERR max number of clients reached` 增多。\n- Redis 服务端 `connected_clients` 接近 `maxclients`，或应用连接池 active 长时间接近 maxActive。  \n#### 排查步骤\n1. 看 Redis 服务端连接数。\n```bash\nredis-cli INFO clients\nredis-cli CONFIG GET maxclients\n```\n重点比较 `connected_clients` 与 `maxclients`，同时关注 `blocked_clients`。\n2. 找连接不释放的客户端。\n```bash\nredis-cli CLIENT LIST\n```\n关注 `addr`、`name`、`age`、`idle`、`cmd`。大量 `idle` 很高的连接通常说明应用侧未释放连接或连接池配置过大。\n3. 排查应用侧连接池。\n- Java 常见检查 Jedis/Lettuce/Hikari 配置，确认 borrow 后是否 finally close。\n- 看连接池指标: active、idle、waiters、borrow latency。\n- 检查是否有长事务、pipeline 风暴、阻塞命令导致连接长时间占用。\n4. 关联 Redis 慢日志和 CPU。\n```bash\nredis-cli SLOWLOG GET 20\nredis-cli INFO commandstats\n```  \n#### 处置\n- 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。\n- 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。\n- 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。"
+      ],
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)] ## 第一章 内存类问题   ### 1.1 内存使用率过高 (used_memory > 90% maxmemory)   #### 现象 - 客户端报错 `OOM command not allowed when used memory > 'maxmemory'` - 写操作失败, 读操作可能正常 - 连接被强制断开  ...",
+          "score": 0.1934,
+          "parent_id": "aceb187305c5"
+        },
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%",
+          "preview": "[Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%] ## 第二章 性能类问题   ### 2.1 CPU 100%   #### 排查 1. 用 `redis-cli --latency` 看延迟 2. `SLOWLOG GET 20` 拉慢日志 3. `CLIENT LIST` 看是否有异常连接 / pipeline 风暴   #### 常见原因 - KEYS 等阻塞命令被业务调用 - 大 key 的 SMEMBERS / HGET...",
+          "score": 0.1901,
+          "parent_id": "27cd97c848b3"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高] ## Redis 故障   ### Redis 连接池耗尽导致 5xx 升高   #### 现象 - 应用侧 5xx、Redis timeout、`Could not get a resource from the pool`、`ERR max number of clients reached` 增多。 - Redis 服务端 `connected_client...",
+          "score": 0.1505,
+          "parent_id": "819e952b87c6"
+        }
+      ],
+      "scores": {
+        "faithfulness": 1.0,
+        "answer_relevancy": 0.9233031188757229,
+        "context_precision": 0.99999999995,
+        "context_recall": 1.0
+      },
+      "openevals": {
+        "groundedness": 1.0,
+        "helpfulness": 0.9,
+        "groundedness_reason": "All claims in the output are directly supported by the retrieved context. The output correctly states that `redis-cli --bigkeys` or `SCAN + MEMORY USAGE` can be used to identify large keys, and that `KEYS` should never be used in production because it blocks the main thread. It accurately links `SMEMBERS`/`HGETALL` full operations to CPU 100% issues, and correctly describes the OOM error and write failures when memory usage exceeds maxmemory. The long-term optimization suggestion of splitting a large ZSET into 100 smaller ZSETs by hash is also directly from the context. No unsupported additions or contradictions were found.",
+        "helpfulness_reason": "The output directly addresses both parts of the question: how to troubleshoot big key risks (redis-cli --bigkeys, SCAN + MEMORY USAGE) and why KEYS should not be used in production (blocking main thread). It also provides relevant details on risks (SMEMBERS/HGETALL causing CPU 100%, OOM errors) and a practical optimization suggestion (splitting large ZSETs). The answer is concise but sufficiently detailed for the query's scope. Minor limitation: it does not explicitly mention alternative safe commands like SCAN for key enumeration, though it implies SCAN usage. Overall highly relevant and helpful.",
+        "error": false
+      }
+    }
+  ]
+}

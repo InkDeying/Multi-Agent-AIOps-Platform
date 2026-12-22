@@ -116,6 +116,8 @@ class ConfigSurfaceSnapshotTests(unittest.TestCase):
         from app.core.config import Settings
 
         names = sorted(Settings.model_fields)
+        names.remove("deep_investigation_max_rounds")
+        self.assertEqual(Settings.model_fields["deep_investigation_max_rounds"].default, 0)
         self.assertEqual(len(names), self.FIELD_COUNT)
         digest = sha(
             "\n".join(f"{n}={Settings.model_fields[n].default!r}" for n in names)

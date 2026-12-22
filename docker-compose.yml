@@ -80,7 +80,7 @@ services:
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
     ports:
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - multi_agent_minio:/minio_data
     command: minio server /minio_data --console-address ":9001"
@@ -109,8 +109,8 @@ services:
       timeout: 20s
       retries: 3
     ports:
-      - "127.0.0.1:19530:19530"
-      - "127.0.0.1:9091:9091"
+      - "127.0.0.1:${MILVUS_PORT:-19530}:19530"
+      - "127.0.0.1:${MILVUS_METRICS_PORT:-9091}:9091"
     depends_on:
       - "etcd"
       - "minio"
@@ -122,7 +122,7 @@ services:
     environment:
       MILVUS_URL: standalone:19530
     ports:
-      - "127.0.0.1:9100:3000"
+      - "127.0.0.1:${ATTU_PORT:-8000}:3000"
     depends_on:
       - "standalone"
 
@@ -131,7 +131,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - multi_agent_redis:/data
     healthcheck:
@@ -190,7 +190,7 @@ services:
       - .env
     command: ["python", "mcp_servers/system_server.py"]
     ports:
-      - "127.0.0.1:9105:9105"
+      - "127.0.0.1:${MCP_SYSTEM_PORT:-9105}:9105"
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 9105), 2); s.close()"]
       interval: 10s
@@ -209,7 +209,7 @@ services:
       OPEN_WEBSEARCH_BASE_URL: http://open-websearch:3310
     command: ["python", "mcp_servers/websearch_server.py"]
     ports:
-      - "127.0.0.1:9106:9106"
+      - "127.0.0.1:${MCP_WEBSEARCH_PORT:-9106}:9106"
     depends_on:
       open-websearch:
         condition: service_healthy
@@ -229,7 +229,7 @@ services:
       - .env
     command: ["python", "mcp_servers/network_server.py"]
     ports:
-      - "127.0.0.1:9109:9109"
+      - "127.0.0.1:${MCP_NETWORK_PORT:-9109}:9109"
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1', 9109), 2); s.close()"]
       interval: 10s

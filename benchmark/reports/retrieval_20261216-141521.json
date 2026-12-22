@@ -1,0 +1,2159 @@
+{
+  "mode": "retrieval",
+  "k": 3,
+  "rows": 50,
+  "hybrid": true,
+  "rerank": true,
+  "retrieve_k": 30,
+  "bm25_weight": 0.4,
+  "rrf_k": 60,
+  "parent_rerank": true,
+  "hit_at_k": 0.94,
+  "mrr_at_k": 0.8466666666666667,
+  "recall_at_k": 0.94,
+  "elapsed_sec": 27.939649799998733,
+  "details": [
+    {
+      "id": "rk-redis-01",
+      "scenario": "Redis",
+      "query": "Redis connected_clients 接近 maxclients 怎么排查连接池耗尽?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高] #### 处置 - 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。 - 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。 - 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。",
+          "score": 0.8004,
+          "parent_id": "819e952b87c6"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0212__redis__redis-not-enough-connections.md",
+          "chapter": "Redis not enough connections / PromQL 查询",
+          "preview": "[Redis not enough connections / PromQL 查询] ## PromQL 查询   ```promql redis_connected_clients < 5 ```",
+          "score": 0.3611,
+          "parent_id": "926f7aee1f53"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0211__redis__redis-too-many-connections.md",
+          "chapter": "Redis too many connections / PromQL 查询",
+          "preview": "[Redis too many connections / PromQL 查询] ## PromQL 查询   ```promql redis_connected_clients / redis_config_maxclients * 100 > 90 and redis_config_maxclients > 0 ```",
+          "score": 0.3507,
+          "parent_id": "6d5e75577d6b"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Redis 连接池耗尽"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-redis-02",
+      "scenario": "Redis",
+      "query": "CLIENT LIST 看到大量 idle 很高的连接,应该怀疑什么?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏] ### Redis CLIENT LIST idle 高连接泄漏   #### 现象 - `redis-cli CLIENT LIST` 里同一批应用地址连接数量异常多，`age` 很大且 `idle` 持续升高。 - 应用报 Redis timeout、连接池 waiters 增加，但 Redis QPS 未必同步升高。   #### 排查步骤 ...",
+          "score": 0.4536,
+          "parent_id": "89ef88390b40"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高] #### 处置 - 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。 - 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。 - 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。",
+          "score": 0.3054,
+          "parent_id": "819e952b87c6"
+        },
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%",
+          "preview": "[Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%] ## 第二章 性能类问题   ### 2.1 CPU 100%   #### 排查 1. 用 `redis-cli --latency` 看延迟 2. `SLOWLOG GET 20` 拉慢日志 3. `CLIENT LIST` 看是否有异常连接 / pipeline 风暴   #### 常见原因 - KEYS 等阻塞命令被业务调用 - 大 key 的 SMEMBERS / HGET...",
+          "score": 0.1823,
+          "parent_id": "27cd97c848b3"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Redis 连接池耗尽"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-redis-03",
+      "scenario": "Redis",
+      "query": "Redis OOM command not allowed used_memory 超过 maxmemory 怎么止损?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)] ## 第一章 内存类问题   ### 1.1 内存使用率过高 (used_memory > 90% maxmemory)   #### 现象 - 客户端报错 `OOM command not allowed when used memory > 'maxmemory'` - 写操作失败, 读操作可能正常 - 连接被强制断开  ...",
+          "score": 0.7728,
+          "parent_id": "aceb187305c5"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0210__redis__redis-out-of-configured-maxmemory.md",
+          "chapter": "Redis out of configured maxmemory / 现象 / Description",
+          "preview": "[Redis out of configured maxmemory / 现象 / Description] ## 现象 / Description   Redis is running out of configured maxmemory (> 90%)",
+          "score": 0.3131,
+          "parent_id": "1f5bbb896a64"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0210__redis__redis-out-of-configured-maxmemory.md",
+          "chapter": "Redis out of configured maxmemory / PromQL 查询",
+          "preview": "[Redis out of configured maxmemory / PromQL 查询] ## PromQL 查询   ```promql redis_memory_used_bytes / redis_memory_max_bytes * 100 > 90 and on(instance) redis_memory_max_bytes > 0 ```",
+          "score": 0.242,
+          "parent_id": "a5cffe8d4acd"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter_contains": "内存使用率过高"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-redis-04",
+      "scenario": "Redis",
+      "query": "Redis mem_fragmentation_ratio 大于 1.5 怎么处理?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)] ### 1.2 内存碎片率过高 (mem_fragmentation_ratio > 1.5)   #### 现象 - INFO memory 看到 mem_fragmentation_ratio > 1.5 - used_memory_rss 远大于 used_memory   #### 处置 - Redis 4.0+ ...",
+          "score": 0.8464,
+          "parent_id": "21f1751296ce"
+        },
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)] ## 第一章 内存类问题   ### 1.1 内存使用率过高 (used_memory > 90% maxmemory)   #### 现象 - 客户端报错 `OOM command not allowed when used memory > 'maxmemory'` - 写操作失败, 读操作可能正常 - 连接被强制断开  ...",
+          "score": 0.2618,
+          "parent_id": "aceb187305c5"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0637__gitlab-ci__gitlab-ruby-heap-fragmentation.md",
+          "chapter": "GitLab Ruby heap fragmentation / 处理建议 / Comments",
+          "preview": "[GitLab Ruby heap fragmentation / 处理建议 / Comments] ## 处理建议 / Comments   Heap fragmentation above 50% means a significant amount of memory is wasted. A Puma worker restart may help reclaim memory.",
+          "score": 0.1709,
+          "parent_id": "7839fe53b105"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter_contains": "内存碎片率过高"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-redis-05",
+      "scenario": "Redis",
+      "query": "Redis CPU 100 SLOWLOG CLIENT LIST pipeline 风暴如何定位?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%",
+          "preview": "[Redis On-Call SOP / 第二章 性能类问题 / 2.1 CPU 100%] ## 第二章 性能类问题   ### 2.1 CPU 100%   #### 排查 1. 用 `redis-cli --latency` 看延迟 2. `SLOWLOG GET 20` 拉慢日志 3. `CLIENT LIST` 看是否有异常连接 / pipeline 风暴   #### 常见原因 - KEYS 等阻塞命令被业务调用 - 大 key 的 SMEMBERS / HGET...",
+          "score": 0.681,
+          "parent_id": "27cd97c848b3"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis 连接池耗尽导致 5xx 升高] #### 处置 - 紧急止损: 在宿主机资源允许时临时调大 `maxclients`，并同步调高文件句柄限制。 - 应用侧: 回滚异常版本，修复连接泄漏，确保连接归还；限制单实例连接池上限。 - 长期治理: 连接池 active/waiters 告警，Redis `connected_clients/maxclients` 超过 80% 预警。",
+          "score": 0.1732,
+          "parent_id": "819e952b87c6"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏",
+          "preview": "[OnCall Eval Runbooks / Redis 故障 / Redis CLIENT LIST idle 高连接泄漏] ### Redis CLIENT LIST idle 高连接泄漏   #### 现象 - `redis-cli CLIENT LIST` 里同一批应用地址连接数量异常多，`age` 很大且 `idle` 持续升高。 - 应用报 Redis timeout、连接池 waiters 增加，但 Redis QPS 未必同步升高。   #### 排查步骤 ...",
+          "score": 0.1519,
+          "parent_id": "89ef88390b40"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter_contains": "CPU 100"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-mysql-01",
+      "scenario": "MySQL",
+      "query": "MySQL 慢查询 slow_query_log EXPLAIN 全表扫描怎么处置?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / MySQL 故障 / MySQL 慢查询拖垮接口",
+          "preview": "[OnCall Eval Runbooks / MySQL 故障 / MySQL 慢查询拖垮接口] ## MySQL 故障   ### MySQL 慢查询拖垮接口   #### 现象 - 接口 RT、P99、错误率上升，MySQL CPU 或 IO 飙高。 - `SHOW PROCESSLIST` 看到大量 Running、Sending data、Copying to tmp table 或 Lock wait。   #### 排查步骤 1. 打开并查看慢查询日志。 ```...",
+          "score": 0.7429,
+          "parent_id": "d1f9c79788ab"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0161__mysql__mysql-slow-queries.md",
+          "chapter": "MySQL slow queries / 现象 / Description",
+          "preview": "[MySQL slow queries / 现象 / Description] ## 现象 / Description   MySQL server has some new slow queries ({{ $value }} in the last minute).",
+          "score": 0.2867,
+          "parent_id": "471fb96dc6c2"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0161__mysql__mysql-slow-queries.md",
+          "chapter": "MySQL slow queries / PromQL 查询",
+          "preview": "[MySQL slow queries / PromQL 查询] ## PromQL 查询   ```promql delta(mysql_global_status_slow_queries[1m]) > 0 ```",
+          "score": 0.2759,
+          "parent_id": "08dd2645288f"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "MySQL 慢查询拖垮接口"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter_contains": "CPU 持续 100"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-mysql-02",
+      "scenario": "MySQL",
+      "query": "SHOW PROCESSLIST Sending data rows_examined 很大说明什么?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / MySQL 故障 / MySQL Sending data 与 rows_examined 异常",
+          "preview": "[OnCall Eval Runbooks / MySQL 故障 / MySQL Sending data 与 rows_examined 异常] ### MySQL Sending data 与 rows_examined 异常   #### 判断口径 - `SHOW FULL PROCESSLIST` 中长时间处于 `Sending data`，通常表示 MySQL 正在读取、过滤或发送结果，不等同于网络发送慢。 - `rows_examined` 远大于 `rows_s...",
+          "score": 0.7709,
+          "parent_id": "fb3442b2118a"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter": "MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%",
+          "preview": "[MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%] ## 第一章 性能类问题   ### 1.1 CPU 持续 100%   #### 现象 - 业务侧大量超时 - show processlist 看到大量 Running 状态查询   #### 排查步骤   1. **查看活跃会话** ```sql SHOW FULL PROCESSLIST; -- 关注 Time 长 + State='Sending data'/'Cop...",
+          "score": 0.4474,
+          "parent_id": "4f99c7f232c7"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter": "MySQL On-Call SOP / 第二章 连接类问题 / 2.1 连接数打满 (Too many connections)",
+          "preview": "[MySQL On-Call SOP / 第二章 连接类问题 / 2.1 连接数打满 (Too many connections)] ## 第二章 连接类问题   ### 2.1 连接数打满 (Too many connections)   #### 排查 ```sql SHOW VARIABLES LIKE 'max_connections'; SHOW STATUS LIKE 'Threads_connected'; SELECT user, count(*) FROM ...",
+          "score": 0.1192,
+          "parent_id": "39931dd47c79"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "MySQL 慢查询拖垮接口"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter_contains": "CPU 持续 100"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-mysql-03",
+      "scenario": "MySQL",
+      "query": "MySQL LOCK WAIT innodb_trx 长事务怎么止损?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / MySQL 故障 / MySQL 慢查询拖垮接口",
+          "preview": "[OnCall Eval Runbooks / MySQL 故障 / MySQL 慢查询拖垮接口] ## MySQL 故障   ### MySQL 慢查询拖垮接口   #### 现象 - 接口 RT、P99、错误率上升，MySQL CPU 或 IO 飙高。 - `SHOW PROCESSLIST` 看到大量 Running、Sending data、Copying to tmp table 或 Lock wait。   #### 排查步骤 1. 打开并查看慢查询日志。 ```...",
+          "score": 0.2969,
+          "parent_id": "d1f9c79788ab"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter": "MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%",
+          "preview": "[MySQL On-Call SOP / 第一章 性能类问题 / 1.1 CPU 持续 100%] ## 第一章 性能类问题   ### 1.1 CPU 持续 100%   #### 现象 - 业务侧大量超时 - show processlist 看到大量 Running 状态查询   #### 排查步骤   1. **查看活跃会话** ```sql SHOW FULL PROCESSLIST; -- 关注 Time 长 + State='Sending data'/'Cop...",
+          "score": 0.2858,
+          "parent_id": "4f99c7f232c7"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0162__mysql__mysql-innodb-log-waits.md",
+          "chapter": "MySQL InnoDB log waits / 现象 / Description",
+          "preview": "[MySQL InnoDB log waits / 现象 / Description] ## 现象 / Description   MySQL innodb log writes stalling ({{ $value }} waits/s)",
+          "score": 0.1969,
+          "parent_id": "4972fbcb112b"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "MySQL 慢查询拖垮接口"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-mysql-04",
+      "scenario": "MySQL",
+      "query": "Seconds_Behind_Master 持续增长主从复制延迟怎么排查?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter": "MySQL On-Call SOP / 第一章 性能类问题 / 1.2 主从复制延迟 (Seconds_Behind_Master 持续增长)",
+          "preview": "[MySQL On-Call SOP / 第一章 性能类问题 / 1.2 主从复制延迟 (Seconds_Behind_Master 持续增长)] ### 1.2 主从复制延迟 (Seconds_Behind_Master 持续增长)   #### 排查 ```sql SHOW SLAVE STATUS\\G -- 关注 Seconds_Behind_Master, Slave_IO_Running, Slave_SQL_Running ```   #### 常见原因 - 主库...",
+          "score": 0.7925,
+          "parent_id": "3bb1d2234c30"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0160__mysql__mysql-slave-replication-lag.md",
+          "chapter": "MySQL Slave replication lag / PromQL 查询",
+          "preview": "[MySQL Slave replication lag / PromQL 查询] ## PromQL 查询   ```promql ( (mysql_slave_status_seconds_behind_master - mysql_slave_status_sql_delay) and ON (instance) mysql_slave_status_master_server_id > 0 ) > 30 ```",
+          "score": 0.2989,
+          "parent_id": "0cd63d76bd7b"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0187__postgresql__postgresql-replication-lag.md",
+          "chapter": "Postgresql replication lag / PromQL 查询",
+          "preview": "[Postgresql replication lag / PromQL 查询] ## PromQL 查询   ```promql pg_replication_lag_seconds > 5 ```",
+          "score": 0.1498,
+          "parent_id": "c47e572e4648"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter_contains": "主从复制延迟"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-mysql-05",
+      "scenario": "MySQL",
+      "query": "MySQL Too many connections Threads_connected max_connections 怎么处理?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "awesome-prometheus-alerts/0155__mysql__mysql-too-many-connections-80.md",
+          "chapter": "MySQL too many connections (> 80%) / PromQL 查询",
+          "preview": "[MySQL too many connections (> 80%) / PromQL 查询] ## PromQL 查询   ```promql max_over_time(mysql_global_status_threads_connected[1m]) / mysql_global_variables_max_connections * 100 > 80 and mysql_global_variables_max_connections > 0 ```",
+          "score": 0.7892,
+          "parent_id": "8dc6b4f8f962"
+        },
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter": "MySQL On-Call SOP / 第二章 连接类问题 / 2.1 连接数打满 (Too many connections)",
+          "preview": "[MySQL On-Call SOP / 第二章 连接类问题 / 2.1 连接数打满 (Too many connections)] ## 第二章 连接类问题   ### 2.1 连接数打满 (Too many connections)   #### 排查 ```sql SHOW VARIABLES LIKE 'max_connections'; SHOW STATUS LIKE 'Threads_connected'; SELECT user, count(*) FROM ...",
+          "score": 0.7528,
+          "parent_id": "39931dd47c79"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0155__mysql__mysql-too-many-connections-80.md",
+          "chapter": "MySQL too many connections (> 80%) / 现象 / Description",
+          "preview": "[MySQL too many connections (> 80%) / 现象 / Description] ## 现象 / Description   More than 80% of MySQL connections are in use on {{ $labels.instance }}",
+          "score": 0.3692,
+          "parent_id": "f64a592c6844"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "mysql_oncall_sop.md",
+          "chapter_contains": "连接数打满"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-k8s-01",
+      "scenario": "Kubernetes",
+      "query": "CrashLoopBackOff kubectl describe Last State Reason logs previous 怎么定位?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kubernetes 故障 / Pod 反复 CrashLoopBackOff",
+          "preview": "[OnCall Eval Runbooks / Kubernetes 故障 / Pod 反复 CrashLoopBackOff] ## Kubernetes 故障   ### Pod 反复 CrashLoopBackOff   #### 现象 - Pod 状态为 `CrashLoopBackOff`，重启次数持续增加。 - 容器短时间启动后退出，或健康检查失败被 kubelet 拉起。   #### 排查步骤 1. 查看 Pod 事件和上一次退出原因。 ```bash kub...",
+          "score": 0.4245,
+          "parent_id": "43b0f9f30c31"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 排查",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 排查] ## 三、容器频繁重启 (CrashLoopBackOff)   ### 排查 ```bash # 1. 看 Pod 状态 kubectl describe pod <pod_name>  # 2. 看上一次容器的日志 kubectl logs <pod_name> --previous  # 3. 看资源使用 kubectl top pod <pod_name> ```",
+          "score": 0.3505,
+          "parent_id": "5916771d4c68"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因] ### 常见原因 1. **OOMKilled**: 内存 limit 太小, 看 lastState.terminated.reason 2. **Liveness 失败**: 启动慢, 但 liveness 探针太严格 3. **依赖未就绪**: 下游 DB / Redis 连不上, 启动报错退出 4. **配置错误**: ConfigMap / Secret 缺失或格式错",
+          "score": 0.1963,
+          "parent_id": "871d0d7b172b"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Pod 反复 CrashLoopBackOff"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter_contains": "容器频繁重启"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-k8s-02",
+      "scenario": "Kubernetes",
+      "query": "Pod OOMKilled memory limit 太小怎么处理?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因] ### 常见原因 1. **OOMKilled**: 内存 limit 太小, 看 lastState.terminated.reason 2. **Liveness 失败**: 启动慢, 但 liveness 探针太严格 3. **依赖未就绪**: 下游 DB / Redis 连不上, 启动报错退出 4. **配置错误**: ConfigMap / Secret 缺失或格式错",
+          "score": 0.4682,
+          "parent_id": "871d0d7b172b"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 内存故障 / Linux 内存告警 available buff cache 与泄漏区分",
+          "preview": "[OnCall Eval Runbooks / Linux 内存故障 / Linux 内存告警 available buff cache 与泄漏区分] ## Linux 内存故障   ### Linux 内存告警 available buff cache 与泄漏区分   #### 判断口径 - `free -h` 中 `buff/cache` 高不一定是泄漏，Linux 会用空闲内存做页缓存。 - `available` 持续下降并接近 0，且进程 RSS、容器 workin...",
+          "score": 0.2222,
+          "parent_id": "45abb19dfeb1"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0536__kubernetes__kubernetes-container-oom-killer.md",
+          "chapter": "Kubernetes Container oom killer / 现象 / Description",
+          "preview": "[Kubernetes Container oom killer / 现象 / Description] ## 现象 / Description   Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has been OOMKilled {{ $value }} times in the last 10 minutes.",
+          "score": 0.2013,
+          "parent_id": "50c216685146"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Pod 反复 CrashLoopBackOff"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter_contains": "容器频繁重启"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-k8s-03",
+      "scenario": "Kubernetes",
+      "query": "liveness 探针失败应用启动慢 startupProbe initialDelaySeconds",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 处置",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 处置] ### 处置 - OOM: 调大 memory limit, 或排查内存泄漏 - Liveness: 加 initialDelaySeconds 或 startupProbe - 依赖: 加重试 + readiness 探针 - 配置: kubectl get configmap/secret 核对",
+          "score": 0.3105,
+          "parent_id": "c18af8ae52e0"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因] ### 常见原因 1. **OOMKilled**: 内存 limit 太小, 看 lastState.terminated.reason 2. **Liveness 失败**: 启动慢, 但 liveness 探针太严格 3. **依赖未就绪**: 下游 DB / Redis 连不上, 启动报错退出 4. **配置错误**: ConfigMap / Secret 缺失或格式错",
+          "score": 0.2983,
+          "parent_id": "871d0d7b172b"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0100__blackbox__blackbox-slow-probe.md",
+          "chapter": "Blackbox slow probe / 现象 / Description",
+          "preview": "[Blackbox slow probe / 现象 / Description] ## 现象 / Description   Blackbox probe took more than 1s to complete",
+          "score": 0.1465,
+          "parent_id": "1c1bed855653"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Pod 反复 CrashLoopBackOff"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter_contains": "容器频繁重启"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-k8s-04",
+      "scenario": "Kubernetes",
+      "query": "ConfigMap Secret env 配置错误导致容器启动失败",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因] ### 常见原因 1. **OOMKilled**: 内存 limit 太小, 看 lastState.terminated.reason 2. **Liveness 失败**: 启动慢, 但 liveness 探针太严格 3. **依赖未就绪**: 下游 DB / Redis 连不上, 启动报错退出 4. **配置错误**: ConfigMap / Secret 缺失或格式错",
+          "score": 0.3304,
+          "parent_id": "871d0d7b172b"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kubernetes 故障 / Pod 反复 CrashLoopBackOff",
+          "preview": "[OnCall Eval Runbooks / Kubernetes 故障 / Pod 反复 CrashLoopBackOff] ## Kubernetes 故障   ### Pod 反复 CrashLoopBackOff   #### 现象 - Pod 状态为 `CrashLoopBackOff`，重启次数持续增加。 - 容器短时间启动后退出，或健康检查失败被 kubelet 拉起。   #### 排查步骤 1. 查看 Pod 事件和上一次退出原因。 ```bash kub...",
+          "score": 0.2313,
+          "parent_id": "43b0f9f30c31"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 处置",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 处置] ### 处置 - OOM: 调大 memory limit, 或排查内存泄漏 - Liveness: 加 initialDelaySeconds 或 startupProbe - 依赖: 加重试 + readiness 探针 - 配置: kubectl get configmap/secret 核对",
+          "score": 0.1806,
+          "parent_id": "c18af8ae52e0"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Pod 反复 CrashLoopBackOff"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter_contains": "容器频繁重启"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-k8s-05",
+      "scenario": "Kubernetes",
+      "query": "Pod 依赖 DB Redis 未就绪 readiness 探针如何避免接流量?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kubernetes 故障 / Pod 反复 CrashLoopBackOff",
+          "preview": "[OnCall Eval Runbooks / Kubernetes 故障 / Pod 反复 CrashLoopBackOff] ## Kubernetes 故障   ### Pod 反复 CrashLoopBackOff   #### 现象 - Pod 状态为 `CrashLoopBackOff`，重启次数持续增加。 - 容器短时间启动后退出，或健康检查失败被 kubelet 拉起。   #### 排查步骤 1. 查看 Pod 事件和上一次退出原因。 ```bash kub...",
+          "score": 0.3485,
+          "parent_id": "43b0f9f30c31"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0212__redis__redis-not-enough-connections.md",
+          "chapter": "Redis not enough connections / 故障定位",
+          "preview": "[Redis not enough connections / 故障定位] ## 故障定位   - 触发该告警时, 检查 Redis 的相关指标和日志 - 严重等级: warning - 来源: awesome-prometheus-alerts / Databases / Redis",
+          "score": 0.1435,
+          "parent_id": "188c307fd111"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0202__redis__redis-down.md",
+          "chapter": "Redis down / 故障定位",
+          "preview": "[Redis down / 故障定位] ## 故障定位   - 触发该告警时, 检查 Redis 的相关指标和日志 - 严重等级: critical - 来源: awesome-prometheus-alerts / Databases / Redis",
+          "score": 0.1391,
+          "parent_id": "b5fdc50106ae"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Pod 反复 CrashLoopBackOff"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-cpu-01",
+      "scenario": "CPU / Load",
+      "query": "Linux CPU 100 top pidstat perf top 怎么找罪魁?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%] ## Linux 主机故障   ### CPU 飙到 100%   #### 排查步骤 1. 用 `top` 或 `htop` 找占用最高进程，区分 `%us`、`%sy`、`%wa`。 2. 用 `pidstat` 找线程级热点。 ```bash pidstat -u -t -p <pid> 1 ``` 3. 将线程 ID 转十六进制，对 Java 进程配合 `jstack`...",
+          "score": 0.5515,
+          "parent_id": "fd775e20ec97"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU us sy wa 与 load average 异常",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU us sy wa 与 load average 异常] ### CPU us sy wa 与 load average 异常   #### 判断口径 - `%us` 高通常是用户态代码消耗 CPU，例如热点函数、死循环、序列化、正则或加解密。 - `%sy` 高通常是内核态开销，例如系统调用、网络包处理、文件 IO、锁竞争或容器网络问题。 - `%wa` 高说明 CPU 在等待 IO，常见于磁盘...",
+          "score": 0.1849,
+          "parent_id": "2d5cba8fe49c"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0118__proxmox-ve__pve-high-cpu-usage.md",
+          "chapter": "PVE high CPU usage / PromQL 查询",
+          "preview": "[PVE high CPU usage / PromQL 查询] ## PromQL 查询   ```promql pve_cpu_usage_ratio * 100 > 90 ```",
+          "score": 0.1349,
+          "parent_id": "89f643cd5f3a"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU 飙到 100"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-cpu-02",
+      "scenario": "CPU / Load",
+      "query": "Java CPU 高 pidstat 线程 id 转 16 进制 jstack nid",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%] ## Linux 主机故障   ### CPU 飙到 100%   #### 排查步骤 1. 用 `top` 或 `htop` 找占用最高进程，区分 `%us`、`%sy`、`%wa`。 2. 用 `pidstat` 找线程级热点。 ```bash pidstat -u -t -p <pid> 1 ``` 3. 将线程 ID 转十六进制，对 Java 进程配合 `jstack`...",
+          "score": 0.4083,
+          "parent_id": "fd775e20ec97"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0470__jvm__jvm-thread-count-high.md",
+          "chapter": "JVM thread count high / 现象 / Description",
+          "preview": "[JVM thread count high / 现象 / Description] ## 现象 / Description   JVM thread count is high (> 300), potential thread leak",
+          "score": 0.1443,
+          "parent_id": "3d35ab594403"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0139__process-exporter__process-exporter-high-cpu-usage.md",
+          "chapter": "Process exporter high CPU usage / 现象 / Description",
+          "preview": "[Process exporter high CPU usage / 现象 / Description] ## 现象 / Description   Process group {{ $labels.groupname }} is using {{ $value }}% CPU (core-equivalent). (instance {{ $labels.instance }})",
+          "score": 0.1419,
+          "parent_id": "48fa56fd1d93"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU 飙到 100"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-cpu-03",
+      "scenario": "CPU / Load",
+      "query": "CPU us 高 sy 高 wa 高分别代表什么?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU us sy wa 与 load average 异常",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU us sy wa 与 load average 异常] ### CPU us sy wa 与 load average 异常   #### 判断口径 - `%us` 高通常是用户态代码消耗 CPU，例如热点函数、死循环、序列化、正则或加解密。 - `%sy` 高通常是内核态开销，例如系统调用、网络包处理、文件 IO、锁竞争或容器网络问题。 - `%wa` 高说明 CPU 在等待 IO，常见于磁盘...",
+          "score": 0.3826,
+          "parent_id": "2d5cba8fe49c"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%] ## Linux 主机故障   ### CPU 飙到 100%   #### 排查步骤 1. 用 `top` 或 `htop` 找占用最高进程，区分 `%us`、`%sy`、`%wa`。 2. 用 `pidstat` 找线程级热点。 ```bash pidstat -u -t -p <pid> 1 ``` 3. 将线程 ID 转十六进制，对 Java 进程配合 `jstack`...",
+          "score": 0.182,
+          "parent_id": "fd775e20ec97"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0125__netdata__netdata-high-cpu-usage.md",
+          "chapter": "Netdata high cpu usage / 现象 / Description",
+          "preview": "[Netdata high cpu usage / 现象 / Description] ## 现象 / Description   Netdata high CPU usage (> 80%)",
+          "score": 0.1484,
+          "parent_id": "86ab4b18f413"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU us sy wa 与 load average 异常"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU 飙到 100"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0045__host-and-hardware__host-cpu-high-iowait.md",
+          "chapter_contains": "Host CPU high iowait"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-cpu-04",
+      "scenario": "CPU / Load",
+      "query": "load average 高但是 CPU 不高 D 状态 IO wait 怎么查?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU us sy wa 与 load average 异常",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU us sy wa 与 load average 异常] ### CPU us sy wa 与 load average 异常   #### 判断口径 - `%us` 高通常是用户态代码消耗 CPU，例如热点函数、死循环、序列化、正则或加解密。 - `%sy` 高通常是内核态开销，例如系统调用、网络包处理、文件 IO、锁竞争或容器网络问题。 - `%wa` 高说明 CPU 在等待 IO，常见于磁盘...",
+          "score": 0.7736,
+          "parent_id": "2d5cba8fe49c"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0042__host-and-hardware__host-high-cpu-load.md",
+          "chapter": "Host high CPU load / PromQL 查询",
+          "preview": "[Host high CPU load / PromQL 查询] ## PromQL 查询   ```promql 1 - (avg without (cpu) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))) > .80 ```",
+          "score": 0.1996,
+          "parent_id": "056730fa6828"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0042__host-and-hardware__host-high-cpu-load.md",
+          "chapter": "Host high CPU load / 现象 / Description",
+          "preview": "[Host high CPU load / 现象 / Description] ## 现象 / Description   CPU load is > 80%",
+          "score": 0.1809,
+          "parent_id": "9aa9c4f8b67c"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU us sy wa 与 load average 异常"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU 飙到 100"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0042__host-and-hardware__host-high-cpu-load.md",
+          "chapter_contains": "Host high CPU load"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0045__host-and-hardware__host-cpu-high-iowait.md",
+          "chapter_contains": "Host CPU high iowait"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-cpu-05",
+      "scenario": "CPU / Load",
+      "query": "Python CPU 高 py-spy Go pprof 原生进程 perf top",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%",
+          "preview": "[OnCall Eval Runbooks / Linux 主机故障 / CPU 飙到 100%] ## Linux 主机故障   ### CPU 飙到 100%   #### 排查步骤 1. 用 `top` 或 `htop` 找占用最高进程，区分 `%us`、`%sy`、`%wa`。 2. 用 `pidstat` 找线程级热点。 ```bash pidstat -u -t -p <pid> 1 ``` 3. 将线程 ID 转十六进制，对 Java 进程配合 `jstack`...",
+          "score": 0.3981,
+          "parent_id": "fd775e20ec97"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0483__golang__go-gc-cpu-fraction-high.md",
+          "chapter": "Go GC CPU fraction high / 现象 / Description",
+          "preview": "[Go GC CPU fraction high / 现象 / Description] ## 现象 / Description   Go GC is consuming too much CPU (> 5%)",
+          "score": 0.2095,
+          "parent_id": "f67dbf43e20f"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0483__golang__go-gc-cpu-fraction-high.md",
+          "chapter": "Go GC CPU fraction high / PromQL 查询",
+          "preview": "[Go GC CPU fraction high / PromQL 查询] ## PromQL 查询   ```promql rate(go_gc_duration_seconds_sum[5m]) > 0.05 ```",
+          "score": 0.1862,
+          "parent_id": "0ce21e88b5a7"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "CPU 飙到 100"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-memory-01",
+      "scenario": "内存",
+      "query": "Linux 内存告警 available buff cache 怎么区分系统缓存和泄漏?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 内存故障 / Linux 内存告警 available buff cache 与泄漏区分",
+          "preview": "[OnCall Eval Runbooks / Linux 内存故障 / Linux 内存告警 available buff cache 与泄漏区分] ## Linux 内存故障   ### Linux 内存告警 available buff cache 与泄漏区分   #### 判断口径 - `free -h` 中 `buff/cache` 高不一定是泄漏，Linux 会用空闲内存做页缓存。 - `available` 持续下降并接近 0，且进程 RSS、容器 workin...",
+          "score": 0.8179,
+          "parent_id": "45abb19dfeb1"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0217__memcached__memcached-out-of-memory-errors.md",
+          "chapter": "Memcached out of memory errors / 故障定位",
+          "preview": "[Memcached out of memory errors / 故障定位] ## 故障定位   - 触发该告警时, 检查 Memcached 的相关指标和日志 - 严重等级: warning - 来源: awesome-prometheus-alerts / Databases / Memcached",
+          "score": 0.1514,
+          "parent_id": "f4d4b78af073"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0214__memcached__memcached-down.md",
+          "chapter": "Memcached down / 故障定位",
+          "preview": "[Memcached down / 故障定位] ## 故障定位   - 触发该告警时, 检查 Memcached 的相关指标和日志 - 严重等级: critical - 来源: awesome-prometheus-alerts / Databases / Memcached",
+          "score": 0.1467,
+          "parent_id": "3e8672113763"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Linux 内存告警 available buff cache 与泄漏区分"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        },
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter_contains": "内存使用率过高"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-memory-02",
+      "scenario": "内存",
+      "query": "容器 OOMKilled Exit Code 137 memory limit heap dump",
+      "score": {
+        "hit": 0.0,
+        "mrr": 0.0,
+        "recall": 0.0,
+        "first_rank": null
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 内存故障 / Linux 内存告警 available buff cache 与泄漏区分",
+          "preview": "[OnCall Eval Runbooks / Linux 内存故障 / Linux 内存告警 available buff cache 与泄漏区分] ## Linux 内存故障   ### Linux 内存告警 available buff cache 与泄漏区分   #### 判断口径 - `free -h` 中 `buff/cache` 高不一定是泄漏，Linux 会用空闲内存做页缓存。 - `available` 持续下降并接近 0，且进程 RSS、容器 workin...",
+          "score": 0.193,
+          "parent_id": "45abb19dfeb1"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因",
+          "preview": "[通用告警处理手册 / 三、容器频繁重启 (CrashLoopBackOff) / 常见原因] ### 常见原因 1. **OOMKilled**: 内存 limit 太小, 看 lastState.terminated.reason 2. **Liveness 失败**: 启动慢, 但 liveness 探针太严格 3. **依赖未就绪**: 下游 DB / Redis 连不上, 启动报错退出 4. **配置错误**: ConfigMap / Secret 缺失或格式错",
+          "score": 0.1894,
+          "parent_id": "871d0d7b172b"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0536__kubernetes__kubernetes-container-oom-killer.md",
+          "chapter": "Kubernetes Container oom killer / 现象 / Description",
+          "preview": "[Kubernetes Container oom killer / 现象 / Description] ## 现象 / Description   Container {{ $labels.container }} in pod {{ $labels.namespace }}/{{ $labels.pod }} has been OOMKilled {{ $value }} times in the last 10 minutes.",
+          "score": 0.1881,
+          "parent_id": "50c216685146"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Pod 反复 CrashLoopBackOff"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-memory-03",
+      "scenario": "内存",
+      "query": "JVM Old 区 Full GC 后仍然很高 jmap histo heap dump",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.6959,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏] ### JVM Metaspace 与 ThreadLocal 泄漏   #### 现象 - Metaspace 持续上涨，类加载数量异常增加，Full GC 后也无法明显回落。 - heap dump 引用链显示业务对象被 `ThreadLocalMap`、线程池线程、静态集合或 classloader 持有。 - 动态代理、脚本引擎、热加载、反...",
+          "score": 0.235,
+          "parent_id": "34da5c46379d"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0472__jvm__jvm-old-gen-gc-frequency.md",
+          "chapter": "JVM old gen GC frequency / 现象 / Description",
+          "preview": "[JVM old gen GC frequency / 现象 / Description] ## 现象 / Description   Frequent old/major GC cycles, indicating memory pressure",
+          "score": 0.1946,
+          "parent_id": "421c1c575558"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-memory-04",
+      "scenario": "内存",
+      "query": "Redis 内存接近 maxmemory allkeys-lru UNLINK TTL 大 key",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter": "Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)",
+          "preview": "[Redis On-Call SOP / 第一章 内存类问题 / 1.1 内存使用率过高 (used_memory > 90% maxmemory)] ## 第一章 内存类问题   ### 1.1 内存使用率过高 (used_memory > 90% maxmemory)   #### 现象 - 客户端报错 `OOM command not allowed when used memory > 'maxmemory'` - 写操作失败, 读操作可能正常 - 连接被强制断开  ...",
+          "score": 0.5673,
+          "parent_id": "aceb187305c5"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0210__redis__redis-out-of-configured-maxmemory.md",
+          "chapter": "Redis out of configured maxmemory / 现象 / Description",
+          "preview": "[Redis out of configured maxmemory / 现象 / Description] ## 现象 / Description   Redis is running out of configured maxmemory (> 90%)",
+          "score": 0.3354,
+          "parent_id": "1f5bbb896a64"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0210__redis__redis-out-of-configured-maxmemory.md",
+          "chapter": "Redis out of configured maxmemory / PromQL 查询",
+          "preview": "[Redis out of configured maxmemory / PromQL 查询] ## PromQL 查询   ```promql redis_memory_used_bytes / redis_memory_max_bytes * 100 > 90 and on(instance) redis_memory_max_bytes > 0 ```",
+          "score": 0.2312,
+          "parent_id": "a5cffe8d4acd"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "redis_oncall_sop.md",
+          "chapter_contains": "内存使用率过高"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-memory-05",
+      "scenario": "内存",
+      "query": "ThreadLocal 泄漏 finally remove heap dump 引用链",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏] ### JVM Metaspace 与 ThreadLocal 泄漏   #### 现象 - Metaspace 持续上涨，类加载数量异常增加，Full GC 后也无法明显回落。 - heap dump 引用链显示业务对象被 `ThreadLocalMap`、线程池线程、静态集合或 classloader 持有。 - 动态代理、脚本引擎、热加载、反...",
+          "score": 0.6787,
+          "parent_id": "34da5c46379d"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.1684,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0637__gitlab-ci__gitlab-ruby-heap-fragmentation.md",
+          "chapter": "GitLab Ruby heap fragmentation / 现象 / Description",
+          "preview": "[GitLab Ruby heap fragmentation / 现象 / Description] ## 现象 / Description   GitLab Ruby heap fragmentation on {{ $labels.instance }} is {{ $value }}. High fragmentation wastes memory.",
+          "score": 0.1192,
+          "parent_id": "0302552afcc8"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM Metaspace 与 ThreadLocal 泄漏"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-disk-01",
+      "scenario": "磁盘",
+      "query": "磁盘 95 df du find lsof deleted 快速释放空间",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警] ## Linux 磁盘故障   ### 磁盘空间 95% 告警   #### 排查步骤 1. 定位满的挂载点。 ```bash df -h ``` 2. 只在该挂载点所在的文件系统内找大目录和大文件，避免扫描其他挂载点。`du -x`（下面与 `-h` 合并写成 `-xh`）会跳过其他文件系统，`find -xdev` 也不会进入其他文件系统。 ```bash du -xh /...",
+          "score": 0.6319,
+          "parent_id": "d2a4c1bce695"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘] ### deleted 文件与 core dump 占满磁盘   #### 判断与处置 - `rm` 大日志后 `df` 不下降但 `du` 已下降，通常是进程仍持有已删除文件的文件描述符。 - 用 `lsof | grep deleted` 找到进程和文件；优先让进程重新打开日志，无法安全 reopen 时再滚动重启对应实例释放空间。 - cor...",
+          "score": 0.3991,
+          "parent_id": "e5e5a38cb245"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 二、磁盘使用率告警 / 排查",
+          "preview": "[通用告警处理手册 / 二、磁盘使用率告警 / 排查] ### 排查 ```bash # 1. 看哪个目录占的多 du -sh /var/* | sort -rh | head -10  # 2. 看大文件 find / -size +1G -type f 2>/dev/null  # 3. 看打开但已删除的文件 (常见于日志被 rm 但进程还持有) lsof | grep deleted | sort -k7 -rh | head ```",
+          "score": 0.1899,
+          "parent_id": "a903dcca02ac"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "common_alerts.md",
+          "chapter_contains": "磁盘使用率告警"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "磁盘空间 95"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-disk-02",
+      "scenario": "磁盘",
+      "query": "rm 大日志后 df 不下降 lsof deleted 进程还持有",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘] ### deleted 文件与 core dump 占满磁盘   #### 判断与处置 - `rm` 大日志后 `df` 不下降但 `du` 已下降，通常是进程仍持有已删除文件的文件描述符。 - 用 `lsof | grep deleted` 找到进程和文件；优先让进程重新打开日志，无法安全 reopen 时再滚动重启对应实例释放空间。 - cor...",
+          "score": 0.7829,
+          "parent_id": "e5e5a38cb245"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 二、磁盘使用率告警 / 排查",
+          "preview": "[通用告警处理手册 / 二、磁盘使用率告警 / 排查] ### 排查 ```bash # 1. 看哪个目录占的多 du -sh /var/* | sort -rh | head -10  # 2. 看大文件 find / -size +1G -type f 2>/dev/null  # 3. 看打开但已删除的文件 (常见于日志被 rm 但进程还持有) lsof | grep deleted | sort -k7 -rh | head ```",
+          "score": 0.2998,
+          "parent_id": "a903dcca02ac"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警] ## Linux 磁盘故障   ### 磁盘空间 95% 告警   #### 排查步骤 1. 定位满的挂载点。 ```bash df -h ``` 2. 只在该挂载点所在的文件系统内找大目录和大文件，避免扫描其他挂载点。`du -x`（下面与 `-h` 合并写成 `-xh`）会跳过其他文件系统，`find -xdev` 也不会进入其他文件系统。 ```bash du -xh /...",
+          "score": 0.2627,
+          "parent_id": "d2a4c1bce695"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "磁盘空间 95"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter_contains": "磁盘使用率告警"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-disk-03",
+      "scenario": "磁盘",
+      "query": "Docker 容器日志 overlay2 docker system df 磁盘满",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警] ## Linux 磁盘故障   ### 磁盘空间 95% 告警   #### 排查步骤 1. 定位满的挂载点。 ```bash df -h ``` 2. 只在该挂载点所在的文件系统内找大目录和大文件，避免扫描其他挂载点。`du -x`（下面与 `-h` 合并写成 `-xh`）会跳过其他文件系统，`find -xdev` 也不会进入其他文件系统。 ```bash du -xh /...",
+          "score": 0.347,
+          "parent_id": "d2a4c1bce695"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0090__docker-containers__container-absent.md",
+          "chapter": "Container absent / 故障定位",
+          "preview": "[Container absent / 故障定位] ## 故障定位   - 触发该告警时, 检查 Docker containers 的相关指标和日志 - 严重等级: warning - 来源: awesome-prometheus-alerts / Basic resource monitoring / Docker containers",
+          "score": 0.1737,
+          "parent_id": "d091c4aa27ba"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘] ### deleted 文件与 core dump 占满磁盘   #### 判断与处置 - `rm` 大日志后 `df` 不下降但 `du` 已下降，通常是进程仍持有已删除文件的文件描述符。 - 用 `lsof | grep deleted` 找到进程和文件；优先让进程重新打开日志，无法安全 reopen 时再滚动重启对应实例释放空间。 - cor...",
+          "score": 0.1729,
+          "parent_id": "e5e5a38cb245"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "磁盘空间 95"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-disk-04",
+      "scenario": "磁盘",
+      "query": "du -xh find -xdev 避免跨文件系统扫描磁盘",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警] ## Linux 磁盘故障   ### 磁盘空间 95% 告警   #### 排查步骤 1. 定位满的挂载点。 ```bash df -h ``` 2. 只在该挂载点所在的文件系统内找大目录和大文件，避免扫描其他挂载点。`du -x`（下面与 `-h` 合并写成 `-xh`）会跳过其他文件系统，`find -xdev` 也不会进入其他文件系统。 ```bash du -xh /...",
+          "score": 0.7284,
+          "parent_id": "d2a4c1bce695"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 二、磁盘使用率告警 / 排查",
+          "preview": "[通用告警处理手册 / 二、磁盘使用率告警 / 排查] ### 排查 ```bash # 1. 看哪个目录占的多 du -sh /var/* | sort -rh | head -10  # 2. 看大文件 find / -size +1G -type f 2>/dev/null  # 3. 看打开但已删除的文件 (常见于日志被 rm 但进程还持有) lsof | grep deleted | sort -k7 -rh | head ```",
+          "score": 0.1875,
+          "parent_id": "a903dcca02ac"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘] ### deleted 文件与 core dump 占满磁盘   #### 判断与处置 - `rm` 大日志后 `df` 不下降但 `du` 已下降，通常是进程仍持有已删除文件的文件描述符。 - 用 `lsof | grep deleted` 找到进程和文件；优先让进程重新打开日志，无法安全 reopen 时再滚动重启对应实例释放空间。 - cor...",
+          "score": 0.1679,
+          "parent_id": "e5e5a38cb245"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "磁盘空间 95"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-disk-05",
+      "scenario": "磁盘",
+      "query": "core dump 堆积导致磁盘满怎么清理和限制?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / deleted 文件与 core dump 占满磁盘] ### deleted 文件与 core dump 占满磁盘   #### 判断与处置 - `rm` 大日志后 `df` 不下降但 `du` 已下降，通常是进程仍持有已删除文件的文件描述符。 - 用 `lsof | grep deleted` 找到进程和文件；优先让进程重新打开日志，无法安全 reopen 时再滚动重启对应实例释放空间。 - cor...",
+          "score": 0.6715,
+          "parent_id": "e5e5a38cb245"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警",
+          "preview": "[OnCall Eval Runbooks / Linux 磁盘故障 / 磁盘空间 95% 告警] ## Linux 磁盘故障   ### 磁盘空间 95% 告警   #### 排查步骤 1. 定位满的挂载点。 ```bash df -h ``` 2. 只在该挂载点所在的文件系统内找大目录和大文件，避免扫描其他挂载点。`du -x`（下面与 `-h` 合并写成 `-xh`）会跳过其他文件系统，`find -xdev` 也不会进入其他文件系统。 ```bash du -xh /...",
+          "score": 0.1943,
+          "parent_id": "d2a4c1bce695"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0035__host-and-hardware__host-out-of-disk-space.md",
+          "chapter": "Host out of disk space / 现象 / Description",
+          "preview": "[Host out of disk space / 现象 / Description] ## 现象 / Description   Disk is almost full (< 10% left)",
+          "score": 0.1409,
+          "parent_id": "01ab16ca1ab0"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "磁盘空间 95"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-nginx-01",
+      "scenario": "Nginx",
+      "query": "Nginx 502 Bad Gateway upstream timed out connect failed 怎么排查?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway] ## Nginx 故障   ### 大量 502 Bad Gateway   #### 现象 - Nginx access log 出现大量 502。 - error log 常见 `connect() failed`、`upstream timed out`、`connection reset by peer`、`no live upstreams`。   ####...",
+          "score": 0.8316,
+          "parent_id": "455ae0d58048"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽] ### Nginx upstream timeout 与 worker connection 耗尽   #### 现象 - error log 出现 `upstream timed out`、`connect() failed`、`no live upstreams`。 - 大量请求卡在 upstream，`pro...",
+          "score": 0.3811,
+          "parent_id": "3bc908314620"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0452__envoy__envoy-no-healthy-upstream.md",
+          "chapter": "Envoy no healthy upstream / 现象 / Description",
+          "preview": "[Envoy no healthy upstream / 现象 / Description] ## 现象 / Description   Upstream connection attempts failed because no healthy upstream was available in cluster {{ $labels.envoy_cluster_name }} on {{ $labels.instance }} ({{ $value }} in the la...",
+          "score": 0.1812,
+          "parent_id": "18257406f584"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "大量 502 Bad Gateway"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-nginx-02",
+      "scenario": "Nginx",
+      "query": "proxy_read_timeout proxy_connect_timeout upstream timed out",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽] ### Nginx upstream timeout 与 worker connection 耗尽   #### 现象 - error log 出现 `upstream timed out`、`connect() failed`、`no live upstreams`。 - 大量请求卡在 upstream，`pro...",
+          "score": 0.496,
+          "parent_id": "3bc908314620"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway] ## Nginx 故障   ### 大量 502 Bad Gateway   #### 现象 - Nginx access log 出现大量 502。 - error log 常见 `connect() failed`、`upstream timed out`、`connection reset by peer`、`no live upstreams`。   ####...",
+          "score": 0.4144,
+          "parent_id": "455ae0d58048"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0443__envoy__envoy-high-cluster-upstream-request-timeout-rate.md",
+          "chapter": "Envoy high cluster upstream request timeout rate / 现象 / Description",
+          "preview": "[Envoy high cluster upstream request timeout rate / 现象 / Description] ## 现象 / Description   More than 5% of upstream requests are timing out in cluster {{ $labels.envoy_cluster_name }} on {{ $labels.instance }}",
+          "score": 0.1811,
+          "parent_id": "30cf0f3e7572"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Nginx upstream timeout 与 worker connection 耗尽"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "大量 502 Bad Gateway"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0443__envoy__envoy-high-cluster-upstream-request-timeout-rate.md",
+          "chapter_contains": "Envoy high cluster upstream request timeout rate"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-nginx-03",
+      "scenario": "Nginx",
+      "query": "connect failed upstream 端口不可达 no live upstreams",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway] ## Nginx 故障   ### 大量 502 Bad Gateway   #### 现象 - Nginx access log 出现大量 502。 - error log 常见 `connect() failed`、`upstream timed out`、`connection reset by peer`、`no live upstreams`。   ####...",
+          "score": 0.3874,
+          "parent_id": "455ae0d58048"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽] ### Nginx upstream timeout 与 worker connection 耗尽   #### 现象 - error log 出现 `upstream timed out`、`connect() failed`、`no live upstreams`。 - 大量请求卡在 upstream，`pro...",
+          "score": 0.3012,
+          "parent_id": "3bc908314620"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0452__envoy__envoy-no-healthy-upstream.md",
+          "chapter": "Envoy no healthy upstream / 现象 / Description",
+          "preview": "[Envoy no healthy upstream / 现象 / Description] ## 现象 / Description   Upstream connection attempts failed because no healthy upstream was available in cluster {{ $labels.envoy_cluster_name }} on {{ $labels.instance }} ({{ $value }} in the la...",
+          "score": 0.2727,
+          "parent_id": "18257406f584"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "大量 502 Bad Gateway"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-nginx-04",
+      "scenario": "Nginx",
+      "query": "worker_connections ulimit upstream keepalive socket 耗尽",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / Nginx upstream timeout 与 worker connection 耗尽] ### Nginx upstream timeout 与 worker connection 耗尽   #### 现象 - error log 出现 `upstream timed out`、`connect() failed`、`no live upstreams`。 - 大量请求卡在 upstream，`pro...",
+          "score": 0.6346,
+          "parent_id": "3bc908314620"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway] ## Nginx 故障   ### 大量 502 Bad Gateway   #### 现象 - Nginx access log 出现大量 502。 - error log 常见 `connect() failed`、`upstream timed out`、`connection reset by peer`、`no live upstreams`。   ####...",
+          "score": 0.2403,
+          "parent_id": "455ae0d58048"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0621__gitlab-ci__gitlab-puma-high-queued-connections.md",
+          "chapter": "GitLab Puma high queued connections / 现象 / Description",
+          "preview": "[GitLab Puma high queued connections / 现象 / Description] ## 现象 / Description   GitLab Puma has {{ $value }} queued connections on {{ $labels.instance }}. Requests are waiting for an available worker thread.",
+          "score": 0.1646,
+          "parent_id": "d16c7830e3f1"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Nginx upstream timeout 与 worker connection 耗尽"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "大量 502 Bad Gateway"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0152__systemd__systemd-socket-high-connections.md",
+          "chapter_contains": "Systemd socket high connections"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-nginx-05",
+      "scenario": "Nginx",
+      "query": "为什么 502 要 curl 直接打 upstream health?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway",
+          "preview": "[OnCall Eval Runbooks / Nginx 故障 / 大量 502 Bad Gateway] ## Nginx 故障   ### 大量 502 Bad Gateway   #### 现象 - Nginx access log 出现大量 502。 - error log 常见 `connect() failed`、`upstream timed out`、`connection reset by peer`、`no live upstreams`。   ####...",
+          "score": 0.2454,
+          "parent_id": "455ae0d58048"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0452__envoy__envoy-no-healthy-upstream.md",
+          "chapter": "Envoy no healthy upstream / 现象 / Description",
+          "preview": "[Envoy no healthy upstream / 现象 / Description] ## 现象 / Description   Upstream connection attempts failed because no healthy upstream was available in cluster {{ $labels.envoy_cluster_name }} on {{ $labels.instance }} ({{ $value }} in the la...",
+          "score": 0.162,
+          "parent_id": "18257406f584"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0452__envoy__envoy-no-healthy-upstream.md",
+          "chapter": "Envoy no healthy upstream / PromQL 查询",
+          "preview": "[Envoy no healthy upstream / PromQL 查询] ## PromQL 查询   ```promql increase(envoy_cluster_upstream_cx_none_healthy[5m]) > 3 ```",
+          "score": 0.1565,
+          "parent_id": "f7e84b55187a"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "大量 502 Bad Gateway"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-jvm-01",
+      "scenario": "JVM",
+      "query": "JVM Full GC 频繁 jstat gcutil jmap histo heap dump",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.7975,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏] ### JVM Metaspace 与 ThreadLocal 泄漏   #### 现象 - Metaspace 持续上涨，类加载数量异常增加，Full GC 后也无法明显回落。 - heap dump 引用链显示业务对象被 `ThreadLocalMap`、线程池线程、静态集合或 classloader 持有。 - 动态代理、脚本引擎、热加载、反...",
+          "score": 0.3347,
+          "parent_id": "34da5c46379d"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0472__jvm__jvm-old-gen-gc-frequency.md",
+          "chapter": "JVM old gen GC frequency / 现象 / Description",
+          "preview": "[JVM old gen GC frequency / 现象 / Description] ## 现象 / Description   Frequent old/major GC cycles, indicating memory pressure",
+          "score": 0.2532,
+          "parent_id": "421c1c575558"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-jvm-02",
+      "scenario": "JVM",
+      "query": "Old 区回收不下来 静态集合 无界缓存 ThreadLocal",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.3809,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏] ### JVM Metaspace 与 ThreadLocal 泄漏   #### 现象 - Metaspace 持续上涨，类加载数量异常增加，Full GC 后也无法明显回落。 - heap dump 引用链显示业务对象被 `ThreadLocalMap`、线程池线程、静态集合或 classloader 持有。 - 动态代理、脚本引擎、热加载、反...",
+          "score": 0.1684,
+          "parent_id": "34da5c46379d"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0851__grafana-tempo__tempo-tenant-index-too-old.md",
+          "chapter": "Tempo tenant index too old / 现象 / Description",
+          "preview": "[Tempo tenant index too old / 现象 / Description] ## 现象 / Description   Tenant index for {{ $labels.tenant }} is {{ $value }}s old.",
+          "score": 0.1377,
+          "parent_id": "e58d40ef9ef3"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-jvm-03",
+      "scenario": "JVM",
+      "query": "Metaspace 泄漏 classloader 动态类加载 未释放",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏] ### JVM Metaspace 与 ThreadLocal 泄漏   #### 现象 - Metaspace 持续上涨，类加载数量异常增加，Full GC 后也无法明显回落。 - heap dump 引用链显示业务对象被 `ThreadLocalMap`、线程池线程、静态集合或 classloader 持有。 - 动态代理、脚本引擎、热加载、反...",
+          "score": 0.5998,
+          "parent_id": "34da5c46379d"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.3365,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0476__jvm__jvm-class-loading-anomaly.md",
+          "chapter": "JVM class loading anomaly / 现象 / Description",
+          "preview": "[JVM class loading anomaly / 现象 / Description] ## 现象 / Description   Rapid class loading detected, potential classloader leak",
+          "score": 0.181,
+          "parent_id": "0649832d3ee9"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM Metaspace 与 ThreadLocal 泄漏"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0476__jvm__jvm-class-loading-anomaly.md",
+          "chapter_contains": "JVM class loading anomaly"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-jvm-04",
+      "scenario": "JVM",
+      "query": "大对象 批量查询 无界缓存 导致 GC 压力",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.2132,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0494__python__python-gc-collections-high.md",
+          "chapter": "Python GC collections high / 现象 / Description",
+          "preview": "[Python GC collections high / 现象 / Description] ## 现象 / Description   Python GC is collecting too many objects (> 10k/s), high allocation pressure",
+          "score": 0.1934,
+          "parent_id": "3e07a004ba5e"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0490__ruby__ruby-major-gc-rate-high.md",
+          "chapter": "Ruby major GC rate high / 现象 / Description",
+          "preview": "[Ruby major GC rate high / 现象 / Description] ## 现象 / Description   Ruby is performing too many major GC cycles, indicating memory pressure",
+          "score": 0.1822,
+          "parent_id": "3fa791b90f4e"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-jvm-05",
+      "scenario": "JVM",
+      "query": "线上 Full GC 紧急止损 扩容 调大堆 回滚",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM 应用频繁 Full GC] ## JVM 故障   ### JVM 应用频繁 Full GC   #### 现象 - Full GC 次数持续增加，接口 RT 抖动，P99 飙升。 - GC 日志显示 Old 区回收后仍接近满。   #### 排查步骤 1. 查看 GC 频率和各区使用率。 ```bash jstat -gcutil <pid> 1000 10 ``` 2. 查看对象分布。 ```bas...",
+          "score": 0.1958,
+          "parent_id": "609cd21edbf3"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏",
+          "preview": "[OnCall Eval Runbooks / JVM 故障 / JVM Metaspace 与 ThreadLocal 泄漏] ### JVM Metaspace 与 ThreadLocal 泄漏   #### 现象 - Metaspace 持续上涨，类加载数量异常增加，Full GC 后也无法明显回落。 - heap dump 引用链显示业务对象被 `ThreadLocalMap`、线程池线程、静态集合或 classloader 持有。 - 动态代理、脚本引擎、热加载、反...",
+          "score": 0.191,
+          "parent_id": "34da5c46379d"
+        },
+        {
+          "source": "common_alerts.md",
+          "chapter": "通用告警处理手册 / 一、HTTP 5xx 错误率激增 / 处置原则",
+          "preview": "[通用告警处理手册 / 一、HTTP 5xx 错误率激增 / 处置原则] ### 处置原则 **优先回滚, 后查根因**。线上止损永远是第一位的。   ---",
+          "score": 0.1859,
+          "parent_id": "d5ee9c1fd7ba"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "JVM 应用频繁 Full GC"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-kafka-01",
+      "scenario": "Kafka",
+      "query": "Kafka consumer lag kafka-consumer-groups describe 怎么处理?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.3333333333333333,
+        "recall": 1.0,
+        "first_rank": 3
+      },
+      "hits": [
+        {
+          "source": "awesome-prometheus-alerts/0364__kafka__kafka-consumer-group-lag.md",
+          "chapter": "Kafka consumer group lag / 现象 / Description",
+          "preview": "[Kafka consumer group lag / 现象 / Description] ## 现象 / Description   Kafka consumer group {{ $labels.consumergroup }} is lagging behind ({{ $value }} messages)",
+          "score": 0.8632,
+          "parent_id": "e871da51f675"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0364__kafka__kafka-consumer-group-lag.md",
+          "chapter": "Kafka consumer group lag",
+          "preview": "[Kafka consumer group lag] # Kafka consumer group lag   > Group: **Message brokers** > Service: **Kafka** > Exporter: `danielqsj-kafka-exporter` > Severity: **warning** > Duration (for): `1m`",
+          "score": 0.8252,
+          "parent_id": "29aaa8c7aefd"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长",
+          "preview": "[OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长] ## Kafka 故障   ### Consumer Lag 持续增长   #### 现象 - consumer group lag 持续增长，消息处理延迟越来越大。 - 生产速率大于消费速率，或者单条消息卡住导致分区无法推进。   #### 排查步骤 1. 查看 consumer group lag。 ```bash kafka-consumer-groups --b...",
+          "score": 0.8143,
+          "parent_id": "10b2bf619b43"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Consumer Lag 持续增长"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-kafka-02",
+      "scenario": "Kafka",
+      "query": "consumer 数超过 partition 数 lag 仍然不降",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "awesome-prometheus-alerts/0366__kafka__kafka-consumer-lag.md",
+          "chapter": "Kafka consumer lag / PromQL 查询",
+          "preview": "[Kafka consumer lag / PromQL 查询] ## PromQL 查询   ```promql kafka_burrow_topic_partition_offset - on(partition, cluster, topic) group_right() kafka_burrow_partition_current_offset >= (kafka_burrow_topic_partition_offset offset 15m - on(partit...",
+          "score": 0.3451,
+          "parent_id": "9c3946e4a9a6"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长",
+          "preview": "[OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长] ## Kafka 故障   ### Consumer Lag 持续增长   #### 现象 - consumer group lag 持续增长，消息处理延迟越来越大。 - 生产速率大于消费速率，或者单条消息卡住导致分区无法推进。   #### 排查步骤 1. 查看 consumer group lag。 ```bash kafka-consumer-groups --b...",
+          "score": 0.2616,
+          "parent_id": "10b2bf619b43"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0366__kafka__kafka-consumer-lag.md",
+          "chapter": "Kafka consumer lag / 现象 / Description",
+          "preview": "[Kafka consumer lag / 现象 / Description] ## 现象 / Description   Kafka consumer has a 30 minutes and increasing lag",
+          "score": 0.1947,
+          "parent_id": "47668a530699"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Consumer Lag 持续增长"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-kafka-03",
+      "scenario": "Kafka",
+      "query": "poison message 反序列化失败 DLQ offset 不推进",
+      "score": {
+        "hit": 0.0,
+        "mrr": 0.0,
+        "recall": 0.0,
+        "first_rank": null
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kafka 故障 / Kafka offset 提交异常与重复消费",
+          "preview": "[OnCall Eval Runbooks / Kafka 故障 / Kafka offset 提交异常与重复消费] ### Kafka offset 提交异常与重复消费   #### 现象 - 消息已经处理，但 offset 未提交或提交失败，监控中的 lag 可能不下降。 - consumer 重启或 rebalance 后从旧 offset 恢复，导致已经处理的消息被重复消费。 - 如果在业务处理成功前错误提交 offset，则失败或重启后可能跳过尚未完成的消息。   ...",
+          "score": 0.1818,
+          "parent_id": "63aebb69415e"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0344__rabbitmq__rabbitmq-too-many-unack-messages.md",
+          "chapter": "RabbitMQ too many unack messages / 现象 / Description",
+          "preview": "[RabbitMQ too many unack messages / 现象 / Description] ## 现象 / Description   Too many unacknowledged messages on queue {{ $labels.queue }} ({{ $value }})",
+          "score": 0.1266,
+          "parent_id": "ab72d3c4b2ef"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0344__rabbitmq__rabbitmq-too-many-unack-messages.md",
+          "chapter": "RabbitMQ too many unack messages / PromQL 查询",
+          "preview": "[RabbitMQ too many unack messages / PromQL 查询] ## PromQL 查询   ```promql sum(rabbitmq_queue_messages_unacked) BY (queue) > 1000 ```",
+          "score": 0.1195,
+          "parent_id": "aa479ae8d1e6"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Consumer Lag 持续增长"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-kafka-04",
+      "scenario": "Kafka",
+      "query": "Kafka 消费慢 下游 DB HTTP 写入瓶颈 批量提交",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长",
+          "preview": "[OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长] ## Kafka 故障   ### Consumer Lag 持续增长   #### 现象 - consumer group lag 持续增长，消息处理延迟越来越大。 - 生产速率大于消费速率，或者单条消息卡住导致分区无法推进。   #### 排查步骤 1. 查看 consumer group lag。 ```bash kafka-consumer-groups --b...",
+          "score": 0.5633,
+          "parent_id": "10b2bf619b43"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0366__kafka__kafka-consumer-lag.md",
+          "chapter": "Kafka consumer lag / 现象 / Description",
+          "preview": "[Kafka consumer lag / 现象 / Description] ## 现象 / Description   Kafka consumer has a 30 minutes and increasing lag",
+          "score": 0.3466,
+          "parent_id": "47668a530699"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0366__kafka__kafka-consumer-lag.md",
+          "chapter": "Kafka consumer lag / 故障定位",
+          "preview": "[Kafka consumer lag / 故障定位] ## 故障定位   - 触发该告警时, 检查 Kafka 的相关指标和日志 - 严重等级: warning - 来源: awesome-prometheus-alerts / Message brokers / Kafka",
+          "score": 0.3067,
+          "parent_id": "1335b147f07c"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Consumer Lag 持续增长"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-kafka-05",
+      "scenario": "Kafka",
+      "query": "Kafka offset commit 失败 rebalance 重复消费 lag 不下降",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kafka 故障 / Kafka offset 提交异常与重复消费",
+          "preview": "[OnCall Eval Runbooks / Kafka 故障 / Kafka offset 提交异常与重复消费] ### Kafka offset 提交异常与重复消费   #### 现象 - 消息已经处理，但 offset 未提交或提交失败，监控中的 lag 可能不下降。 - consumer 重启或 rebalance 后从旧 offset 恢复，导致已经处理的消息被重复消费。 - 如果在业务处理成功前错误提交 offset，则失败或重启后可能跳过尚未完成的消息。   ...",
+          "score": 0.7665,
+          "parent_id": "63aebb69415e"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长",
+          "preview": "[OnCall Eval Runbooks / Kafka 故障 / Consumer Lag 持续增长] ## Kafka 故障   ### Consumer Lag 持续增长   #### 现象 - consumer group lag 持续增长，消息处理延迟越来越大。 - 生产速率大于消费速率，或者单条消息卡住导致分区无法推进。   #### 排查步骤 1. 查看 consumer group lag。 ```bash kafka-consumer-groups --b...",
+          "score": 0.382,
+          "parent_id": "10b2bf619b43"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0366__kafka__kafka-consumer-lag.md",
+          "chapter": "Kafka consumer lag / PromQL 查询",
+          "preview": "[Kafka consumer lag / PromQL 查询] ## PromQL 查询   ```promql kafka_burrow_topic_partition_offset - on(partition, cluster, topic) group_right() kafka_burrow_partition_current_offset >= (kafka_burrow_topic_partition_offset offset 15m - on(partit...",
+          "score": 0.197,
+          "parent_id": "9c3946e4a9a6"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "Consumer Lag 持续增长"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-trace-01",
+      "scenario": "Trace / 网络 / etcd",
+      "query": "调用链 P99 延迟突增 trace span duration 找最长一跳",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / 链路追踪故障 / 调用链 P99 延迟突增",
+          "preview": "[OnCall Eval Runbooks / 链路追踪故障 / 调用链 P99 延迟突增] ## 链路追踪故障   ### 调用链 P99 延迟突增   #### 排查步骤 1. 拉取异常时间窗口的 trace 样本，按 trace 总耗时排序。 2. 展开最长 trace，按 span duration 找最长一跳。 3. 对最长 span 对应服务继续下钻。 - 看该服务自身 RT、错误率、CPU、GC。 - 看其依赖 DB、Redis、HTTP 下游的 span。 -...",
+          "score": 0.8396,
+          "parent_id": "b7669354c9d9"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0929__jaeger__jaeger-slow-single-trace-retrieval.md",
+          "chapter": "Jaeger slow single trace retrieval / 现象 / Description",
+          "preview": "[Jaeger slow single trace retrieval / 现象 / Description] ## 现象 / Description   Jaeger on {{ $labels.instance }} p99 latency for single trace retrieval is {{ $value | humanizeDuration }}.",
+          "score": 0.1934,
+          "parent_id": "95b1a2fe099f"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0927__jaeger__jaeger-query-service-slow-responses.md",
+          "chapter": "Jaeger query service slow responses / 现象 / Description",
+          "preview": "[Jaeger query service slow responses / 现象 / Description] ## 现象 / Description   Jaeger query service on {{ $labels.instance }} p99 response latency is {{ $value | humanizeDuration }}.",
+          "score": 0.1837,
+          "parent_id": "f7480785f063"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "调用链 P99 延迟突增"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-trace-02",
+      "scenario": "Trace / 网络 / etcd",
+      "query": "少数请求慢 大客户 大参数 缓存 miss 慢 SQL trace",
+      "score": {
+        "hit": 0.0,
+        "mrr": 0.0,
+        "recall": 0.0,
+        "first_rank": null
+      },
+      "hits": [
+        {
+          "source": "awesome-prometheus-alerts/0929__jaeger__jaeger-slow-single-trace-retrieval.md",
+          "chapter": "Jaeger slow single trace retrieval / 处理建议 / Comments",
+          "preview": "[Jaeger slow single trace retrieval / 处理建议 / Comments] ## 处理建议 / Comments   Single trace retrieval (/api/traces/{traceID}) can be slower than search, especially for large traces. Threshold of 5s is a rough default.",
+          "score": 0.1835,
+          "parent_id": "dec7ec5ee571"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0161__mysql__mysql-slow-queries.md",
+          "chapter": "MySQL slow queries / PromQL 查询",
+          "preview": "[MySQL slow queries / PromQL 查询] ## PromQL 查询   ```promql delta(mysql_global_status_slow_queries[1m]) > 0 ```",
+          "score": 0.1812,
+          "parent_id": "08dd2645288f"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / MySQL 故障 / MySQL 慢查询拖垮接口",
+          "preview": "[OnCall Eval Runbooks / MySQL 故障 / MySQL 慢查询拖垮接口] ## MySQL 故障   ### MySQL 慢查询拖垮接口   #### 现象 - 接口 RT、P99、错误率上升，MySQL CPU 或 IO 飙高。 - `SHOW PROCESSLIST` 看到大量 Running、Sending data、Copying to tmp table 或 Lock wait。   #### 排查步骤 1. 打开并查看慢查询日志。 ```...",
+          "score": 0.1811,
+          "parent_id": "d1f9c79788ab"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "调用链 P99 延迟突增"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-trace-03",
+      "scenario": "Trace / 网络 / etcd",
+      "query": "etcd endpoint status db size fsync leader k8s API 卡顿",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / etcd 故障 / etcd 响应慢导致 Kubernetes API 卡顿",
+          "preview": "[OnCall Eval Runbooks / etcd 故障 / etcd 响应慢导致 Kubernetes API 卡顿] ## etcd 故障   ### etcd 响应慢导致 Kubernetes API 卡顿   #### 现象 - kube-apiserver 请求慢，kubectl 卡顿。 - etcd fsync、commit、apply latency 升高。   #### 排查步骤 1. 查看 etcd endpoint 状态。 ```bash etcdc...",
+          "score": 0.6204,
+          "parent_id": "86e4fb222d46"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / etcd 故障 / etcd DB size 接近 quota 的 compact 与 defrag",
+          "preview": "[OnCall Eval Runbooks / etcd 故障 / etcd DB size 接近 quota 的 compact 与 defrag] ### etcd DB size 接近 quota 的 compact 与 defrag   #### 排查与处置 1. 用 `etcdctl endpoint status --cluster -w table` 确认当前 revision、DB size 和 quota 使用情况。 2. 删除无用 Kubernetes 对...",
+          "score": 0.258,
+          "parent_id": "c41e49af7bbd"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0575__etcd__etcd-no-leader.md",
+          "chapter": "Etcd no Leader / 现象 / Description",
+          "preview": "[Etcd no Leader / 现象 / Description] ## 现象 / Description   Etcd cluster have no leader",
+          "score": 0.1861,
+          "parent_id": "6cd387698c9d"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "etcd 响应慢"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-trace-04",
+      "scenario": "Trace / 网络 / etcd",
+      "query": "etcd db size 接近 quota compact defrag 怎么做?",
+      "score": {
+        "hit": 1.0,
+        "mrr": 0.5,
+        "recall": 1.0,
+        "first_rank": 2
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / etcd 故障 / etcd DB size 接近 quota 的 compact 与 defrag",
+          "preview": "[OnCall Eval Runbooks / etcd 故障 / etcd DB size 接近 quota 的 compact 与 defrag] ### etcd DB size 接近 quota 的 compact 与 defrag   #### 排查与处置 1. 用 `etcdctl endpoint status --cluster -w table` 确认当前 revision、DB size 和 quota 使用情况。 2. 删除无用 Kubernetes 对...",
+          "score": 0.8896,
+          "parent_id": "c41e49af7bbd"
+        },
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / etcd 故障 / etcd 响应慢导致 Kubernetes API 卡顿",
+          "preview": "[OnCall Eval Runbooks / etcd 故障 / etcd 响应慢导致 Kubernetes API 卡顿] ## etcd 故障   ### etcd 响应慢导致 Kubernetes API 卡顿   #### 现象 - kube-apiserver 请求慢，kubectl 卡顿。 - etcd fsync、commit、apply latency 升高。   #### 排查步骤 1. 查看 etcd endpoint 状态。 ```bash etcdc...",
+          "score": 0.5768,
+          "parent_id": "86e4fb222d46"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0574__etcd__etcd-insufficient-members.md",
+          "chapter": "Etcd insufficient Members / PromQL 查询",
+          "preview": "[Etcd insufficient Members / PromQL 查询] ## PromQL 查询   ```promql count(etcd_server_id) % 2 == 0 ```",
+          "score": 0.1367,
+          "parent_id": "c81d1c710919"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "etcd 响应慢"
+        }
+      ],
+      "relevant_groups": null
+    },
+    {
+      "id": "rk-trace-05",
+      "scenario": "Trace / 网络 / etcd",
+      "query": "etcd 网络抖动 leader 切换 raft 心跳超时 Kubernetes API 慢",
+      "score": {
+        "hit": 1.0,
+        "mrr": 1.0,
+        "recall": 1.0,
+        "first_rank": 1
+      },
+      "hits": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter": "OnCall Eval Runbooks / etcd 故障 / etcd 响应慢导致 Kubernetes API 卡顿",
+          "preview": "[OnCall Eval Runbooks / etcd 故障 / etcd 响应慢导致 Kubernetes API 卡顿] ## etcd 故障   ### etcd 响应慢导致 Kubernetes API 卡顿   #### 现象 - kube-apiserver 请求慢，kubectl 卡顿。 - etcd fsync、commit、apply latency 升高。   #### 排查步骤 1. 查看 etcd endpoint 状态。 ```bash etcdc...",
+          "score": 0.5256,
+          "parent_id": "86e4fb222d46"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0575__etcd__etcd-no-leader.md",
+          "chapter": "Etcd no Leader / 现象 / Description",
+          "preview": "[Etcd no Leader / 现象 / Description] ## 现象 / Description   Etcd cluster have no leader",
+          "score": 0.1994,
+          "parent_id": "6cd387698c9d"
+        },
+        {
+          "source": "awesome-prometheus-alerts/0576__etcd__etcd-high-number-of-leader-changes.md",
+          "chapter": "Etcd high number of leader changes / 现象 / Description",
+          "preview": "[Etcd high number of leader changes / 现象 / Description] ## 现象 / Description   Etcd leader changed {{ $value }} times during 10 minutes",
+          "score": 0.195,
+          "parent_id": "e5e8bb69cab6"
+        }
+      ],
+      "relevant": [
+        {
+          "source": "oncall_eval_runbooks.md",
+          "chapter_contains": "etcd 响应慢"
+        }
+      ],
+      "relevant_groups": null
+    }
+  ]
+}

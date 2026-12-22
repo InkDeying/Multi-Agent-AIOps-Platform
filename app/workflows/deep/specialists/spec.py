@@ -31,9 +31,14 @@ class SpecialistSpec:
     task_instruction: str
     load_tools: Callable[[], List[Any]]
 
-    def build_user_prompt(self, incident_text: str) -> str:
-        """现象 + 本 Agent 的任务说明; 现象为空时用各自的兜底提示."""
+    def build_user_prompt(self, incident_text: str, *, assignment: str = "") -> str:
+        """拼装现象与任务说明; 现象为空时用兜底提示.
+
+        自主调查模式传入 ``assignment`` 时, 将提示词收束为本轮单一受限检查任务。
+        """
         text = (incident_text or "").strip() or self.empty_incident_hint
+        if assignment:
+            return f"故障现象:\n{text[:1200]}\n本轮任务（仅调用一次指定的无参数工具）：\n{assignment}"
         return f"故障现象:\n{text}\n\n{self.task_instruction}"
 
     def summarize_messages(

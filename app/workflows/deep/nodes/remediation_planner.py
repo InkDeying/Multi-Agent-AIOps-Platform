@@ -1,7 +1,8 @@
 """RemediationPlanner：生成处置建议，但不执行任何副作用。
 
-建议分为只读验证和写操作两类；只要结果中存在写操作，就必须标记
-``requires_human_confirm=True``，交由人工审批边界处理。
+建议分为只读验证和写操作两类；当 ``rca.verdict`` 为 ``tentative`` 或
+``inconclusive`` 时跳过写操作模板，仅返回 ``verify_only`` 只读核查建议；
+否则只要结果中存在写操作，就必须标记 ``requires_human_confirm=True``，交由人工审批边界处理。
 """
 
 from typing import Any
@@ -84,8 +85,22 @@ def _match_remediation(
 
 
 def remediation_planner_node(state: DeepDiagnosisState) -> DeepDiagnosisState:
-    """生成只读验证和需人工确认的写操作建议，不直接执行处置。"""
+    """生成只读验证和需人工确认的写操作建议，不直接执行处置。
+
+    若 ``rca.verdict`` 处于 ``tentative`` / ``inconclusive``，仅输出只读复核步骤
+    （``matched_template="verify_only"``, ``requires_human_confirm=False``）。
+    """
     rca = state.get("rca") or {}
+    if rca.get("verdict") in {"tentative", "inconclusive"}:
+        return {
+            "remediation": {
+                "steps": ["[只读] 核对目标实例与告警时窗，补齐缺失的现场观测后再判断。"],
+                "requires_human_confirm": False, "matched_template": "verify_only",
+            },
+            "transition_history": [make_transition(
+                "remediation_planner", DEEP_REMEDIATION_PLANNED, "verify_only"
+            )],
+        }
     candidates = state.get("candidates") or []
     readonly_steps, write_steps, matched = _match_remediation(
         str(rca.get("root_cause") or ""), candidates

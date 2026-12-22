@@ -287,6 +287,18 @@ class TaskStoreMixin:
             )
 
 
+    async def investigation_alert(self, task_id: str) -> dict[str, Any] | None:
+        """仅加载这个任务直接关联的告警，不能拿事件组中其他实例替代。"""
+        async with acquire() as conn:
+            row = await conn.fetchrow(
+                """SELECT a.starts_at, a.labels, a.instance, a.service
+                   FROM diagnosis_tasks t JOIN alerts a ON a.id = t.payload->>'alert_id'
+                   JOIN incident_group_alerts g ON g.alert_id = a.id
+                      AND g.incident_group_id = t.incident_group_id
+                   WHERE t.id = $1""", task_id,
+            )
+        return record_to_dict(row) if row else None
+
     async def get_task(self, task_id: str) -> dict[str, Any] | None:
         async with acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM diagnosis_tasks WHERE id = $1", task_id)

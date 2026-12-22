@@ -1,4 +1,4 @@
-"""EvidencePlan：用确定性规则选择 deep 专业 Agent。
+"""EvidencePlan：单轮使用关键词，自主模式只编译已批准的任务。
 
 当前不在路由阶段调用 LLM。LangGraph 的 fan-out 在编译期固定，
 EvidencePlan 只输出计划，真正的跳过逻辑由 specialist dispatch guard 执行。
@@ -80,7 +80,30 @@ def _route_by_keywords(text: str) -> tuple[list[str], str]:
 
 
 def evidence_plan_node(state: DeepDiagnosisState) -> DeepDiagnosisState:
-    """根据故障现象生成专业 Agent 取证计划，不修改图拓扑。"""
+    """生成专业 Agent 取证计划，不修改图拓扑。
+
+    单轮模式按故障现象关键词路由；自主调查模式（存在 ``investigation_id``）则把
+    控制器批准的 ``checks`` 编译为本轮 ``assignments``，并预分配 ``ev_N`` 与 ``check_id``。
+    """
+    if state.get("investigation_id"):
+        checks = {c["agent"]: c for c in state["checks"]}
+        round_no = state["round_no"] + 1
+        offset = len(state.get("evidences", []))
+        assignments = {}
+        for agent in SPECIALIST_NAMES:
+            if agent in checks:
+                check = checks[agent]
+                assignments[agent] = dict(check, meta={
+                    "investigation_id": state["investigation_id"], "round_no": round_no,
+                    "agent": agent, "probe": check["probe"], "check_id": f"r{round_no}:{agent}",
+                    "ref": f"ev_{offset + len(assignments)}",
+                })
+        return {
+            "round_no": round_no,
+            "attempted": state.get("attempted", []) + [c["key"] for c in checks.values()],
+            "evidence_plan": {"agents": list(assignments), "assignments": assignments, "strategy": "investigate"},
+            "transition_history": [make_transition("evidence_plan", DEEP_EVIDENCE_PLANNED, f"round={round_no}")],
+        }
     agents, strategy = _route_by_keywords(state.get("input") or "")
     plan = {"agents": agents, "strategy": strategy}
     logger.info(f"[deep] EvidencePlan: strategy={strategy} -> agents={agents}")
