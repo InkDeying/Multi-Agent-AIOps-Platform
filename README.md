@@ -202,6 +202,10 @@ curl -fsS http://localhost:9900/api/v1/health/ready
 | 队列状态 | <http://localhost:9900/api/v1/queue/status> |
 | Attu Milvus UI | <http://localhost:8000> |
 
+Web UI 从左侧菜单切换诊断工作台、事件中心、RAG 聊天、知识库和经验库。点击顶栏左侧按钮可收起菜单，窄屏下用同一按钮打开导航。界面样式和图标随应用提供，无需单独构建前端。
+
+诊断工作台可填写故障描述或选择示例场景，在输入框按 `Ctrl + Enter`（macOS 为 `⌘ + Enter`）开始诊断。实时模式下可切换查看输出、工具调用和报告；排队模式下「停止跟踪」只结束页面轮询，后台任务仍可在事件中心查看。
+
 ## 使用示例
 
 本机资源诊断：

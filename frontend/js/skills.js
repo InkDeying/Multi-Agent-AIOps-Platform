@@ -1,74 +1,87 @@
 import { API } from "./config.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, renderMarkdown } from "./utils.js";
 
-// ============================================================
-// Skill 列表 (页面加载时拉一次, 后续诊断时高亮选中项)
-// ============================================================
-// 风险等级用克制的 severity 圆点表达, 而不是整卡 pastel 撞色 (与全站"圆点+单色"语言一致)
-const RISK_BADGE = {
-    low:    { sev: "sev-info",     label: "低风险" },
-    medium: { sev: "sev-warning",  label: "中风险" },
-    high:   { sev: "sev-critical", label: "高风险" },
+const riskLabels = { low: "低风险", medium: "中风险", high: "高风险" };
+const icons = {
+    host_resource_diagnosis: ["cpu", "blue"],
+    container_diagnosis: ["cube", "violet"],
+    network_diagnosis: ["globe", "teal"],
+    generic_oncall: ["headset", "amber"],
 };
+const list = document.getElementById("skill-list");
+const count = document.getElementById("skill-count");
+const banner = document.getElementById("skill-selected-banner");
+const dialog = document.getElementById("skill-dialog");
+
+async function showSkill(skill) {
+    const detail = document.getElementById("skill-detail");
+    document.getElementById("skill-title").textContent = skill.display_name || skill.name;
+    document.getElementById("skill-meta").textContent = `${skill.name} · ${riskLabels[skill.risk_level] || "未知风险"}`;
+    detail.textContent = "正在加载排查手册…";
+    dialog.showModal();
+    const request = new AbortController();
+    dialog.addEventListener("close", () => request.abort(), { once: true });
+    try {
+        const r = await fetch(`${API}/skills/${encodeURIComponent(skill.name)}`, { signal: request.signal });
+        const data = await r.json();
+        if (!r.ok || !data.data) throw new Error("没有可用的排查手册");
+        detail.innerHTML = renderMarkdown(data.data.playbook || skill.description);
+    } catch (e) {
+        if (!request.signal.aborted) detail.textContent = skill.description || "加载技能详情失败";
+    }
+}
 
 export async function loadSkills() {
-    const listEl = document.getElementById("skill-list");
-    const countEl = document.getElementById("skill-count");
+    list.innerHTML = '<span class="hint">正在加载技能…</span>';
     try {
         const r = await fetch(`${API}/skills`);
         const data = await r.json();
-        if (data?.code !== "SUCCESS") throw new Error(data?.message || "加载 Skill 失败");
-        const skills = data?.data?.skills || [];
-        countEl.textContent = `· ${skills.length} 个`;
-
-        if (skills.length === 0) {
-            listEl.innerHTML = '<span class="text-slate-400 italic col-span-full">暂无 Skill 注册</span>';
-            return;
-        }
-
-        listEl.innerHTML = "";
-        skills.forEach((s) => {
-            const badge = RISK_BADGE[s.risk_level] || RISK_BADGE.low;
-            const card = document.createElement("div");
-            card.className = "skill-card border p-2";
-            card.dataset.skillName = s.name;
-            // tooltip 用 title (浏览器原生)
-            card.title = `${s.display_name || s.name} · ${badge.label}`;
+        if (!r.ok || data?.code !== "SUCCESS") throw new Error("技能服务暂不可用");
+        const skills = data.data?.skills || [];
+        count.textContent = String(skills.length);
+        list.replaceChildren();
+        if (!skills.length) list.textContent = "暂无已注册的技能";
+        for (const skill of skills) {
+            const [icon, color] = icons[skill.name] ?? ["layers", "blue"];
+            const name = skill.display_name || skill.name;
+            const risk = riskLabels[skill.risk_level] || "未知风险";
+            const card = document.createElement("button");
+            card.className = "skill-card";
+            card.dataset.skillName = skill.name;
+            card.dataset.risk = skill.risk_level;
+            card.title = `${name} · ${risk} · 查看排查手册`;
+            card.setAttribute("aria-haspopup", "dialog");
             card.innerHTML = `
-                <div class="font-semibold truncate flex items-center"><span class="sev-dot ${badge.sev}"></span>${escapeHtml(s.display_name)}</div>
-                <div class="text-[10px] opacity-70 font-mono truncate">${escapeHtml(s.name)}</div>
-            `;
-            listEl.appendChild(card);
-        });
-    } catch (e) {
-        listEl.innerHTML = `<span class="text-red-500 col-span-full">加载失败: ${escapeHtml(e.message)}</span>`;
+                <span class="tile ${color}"><svg><use href="/icons.svg#${icon}"/></svg></span>
+                <span class="skill-info"><strong class="truncate">${escapeHtml(name.split(" (")[0])}</strong>
+                <span class="truncate">${escapeHtml(skill.name)}</span></span>
+                <span class="skill-risk">${risk}</span><svg><use href="/icons.svg#right"/></svg>`;
+            card.addEventListener("click", () => showSkill(skill));
+            list.appendChild(card);
+        }
+    } catch {
+        count.textContent = "";
+        list.innerHTML = '<div class="empty">暂时无法加载技能<button class="refresh">重新加载</button></div>';
+        list.querySelector("button").addEventListener("click", loadSkills);
     }
 }
 
 export function highlightSkill(skillName, reason) {
-    // 清除旧的高亮
-    document.querySelectorAll(".skill-card.skill-active").forEach((el) => el.classList.remove("skill-active"));
-
-    const card = document.querySelector(`.skill-card[data-skill-name="${CSS.escape(skillName || "")}"]`);
-    const banner = document.getElementById("skill-selected-banner");
-    const nameEl = document.getElementById("skill-selected-name");
-    const reasonEl = document.getElementById("skill-reason");
-
+    clearSkillHighlight();
+    const card = list.querySelector(`[data-skill-name="${CSS.escape(skillName || "")}"]`);
     if (card) {
         card.classList.add("skill-active");
-        card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-        nameEl.textContent = card.querySelector(".font-semibold")?.textContent || skillName;
-    } else {
-        nameEl.textContent = skillName || "(未知)";
+        // 只移动技能列表，避免诊断过程中页面跳回输入框。
+        list.scrollTop = card.offsetTop - list.offsetTop;
     }
+    document.getElementById("skill-selected-name").textContent = card?.querySelector("strong").textContent || skillName || "未知";
     banner.classList.remove("hidden");
-
-    reasonEl.textContent = "";
-    reasonEl.classList.add("hidden");
+    const reasonEl = document.getElementById("skill-reason");
+    reasonEl.textContent = reason || "";
+    reasonEl.classList.toggle("hidden", !reason);
 }
 
 export function clearSkillHighlight() {
-    document.querySelectorAll(".skill-card.skill-active").forEach((el) => el.classList.remove("skill-active"));
-    document.getElementById("skill-selected-banner").classList.add("hidden");
-    document.getElementById("skill-reason").classList.add("hidden");
+    list.querySelector(".skill-active")?.classList.remove("skill-active");
+    banner.classList.add("hidden");
 }

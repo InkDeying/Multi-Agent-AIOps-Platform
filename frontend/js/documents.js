@@ -9,7 +9,11 @@ const uploadInput = document.getElementById("upload-input");
 const uploadResult = document.getElementById("upload-result");
 
 uploadZone.addEventListener("click", () => uploadInput.click());
-uploadInput.addEventListener("change", () => uploadInput.files[0] && uploadFile(uploadInput.files[0]));
+uploadInput.addEventListener("change", () => {
+    const file = uploadInput.files[0];
+    uploadInput.value = ""; // 上传失败后，重新选择同一文件也要触发 change。
+    if (file) uploadFile(file);
+});
 uploadZone.addEventListener("dragover", (e) => { e.preventDefault(); uploadZone.classList.add("upload-dragover"); });
 uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("upload-dragover"));
 uploadZone.addEventListener("drop", (e) => {
@@ -73,7 +77,7 @@ export async function loadDocs() {
             listEl.appendChild(div);
         });
     } catch (e) {
-        listEl.innerHTML = `<span class="text-red-500">加载失败: ${e.message}</span>`;
+        listEl.innerHTML = `<span class="text-red-500">加载失败: ${escapeHtml(e.message)}</span>`;
     }
 }
 

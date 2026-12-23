@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 360 132" fill="none">
+  <defs>
+    <pattern id="grid" width="52" height="26" patternUnits="userSpaceOnUse">
+      <path d="m0 0 52 26m0-26L0 26" stroke="#a7c3ff" stroke-opacity=".45" stroke-width=".8"/>
+      <circle cx="26" cy="13" r="1" fill="#9cbbff"/>
+    </pattern>
+    <linearGradient id="fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".6" stop-color="white"/></linearGradient>
+    <mask id="mask"><path fill="url(#fade)" d="M0 0h360v132H0z"/></mask>
+    <linearGradient id="side">
+      <stop stop-color="#5094ff"/><stop offset=".49" stop-color="#295efa"/><stop offset=".51" stop-color="#1243dd"/><stop offset="1" stop-color="#659cff"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff"/><stop offset=".5" stop-color="#e5f3ff"/><stop offset="1" stop-color="#86baff"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#83deff"/><stop offset=".48" stop-color="#458dff"/><stop offset="1" stop-color="#2855ff"/>
+    </linearGradient>
+    <path id="plate" d="M-50-3-6-25Q0-28 6-25L50-3Q56 0 50 3L6 25Q0 28-6 25L-50 3Q-56 0-50-3Z"/>
+    <path id="edge" d="M-53 0v8q0 2 4 4l43 21q6 3 12 0l43-21q4-2 4-4V0Z"/>
+    <g id="node"><path d="m-9 0 9-5 9 5v10l-9 5-9-5Z" fill="url(#side)"/><path d="m-9 0 9-5 9 5-9 5Z" fill="url(#glass)"/></g>
+    <g id="point"><ellipse rx="7" ry="4" stroke="#90b7ff" fill="#fff"/><ellipse rx="3.7" ry="2.1" fill="#3b74ff"/></g>
+  </defs>
+  <path d="M0 0h360v132H0z" fill="url(#grid)" mask="url(#mask)"/>
+  <g stroke="#79a5ff" stroke-width="1.3" stroke-linejoin="round">
+    <path d="M56 91h36l63-32 53 27 88-44h29l35-18M119 14l37 19v13l45 22 62 13 39 20h32l26 13"/>
+    <path d="m80 63 26-13 42 21 38 1m56-27 60-30h33m-36 62 60-30" stroke-dasharray="3 4"/>
+  </g>
+  <use xlink:href="#point" x="93" y="91"/><use xlink:href="#point" x="156" y="33"/>
+  <use xlink:href="#point" x="325" y="42"/><use xlink:href="#point" x="314" y="70"/>
+  <use xlink:href="#node" x="136" y="59"/><use xlink:href="#node" x="303" y="90"/>
+  <g transform="translate(228 43)">
+    <use xlink:href="#plate" transform="translate(0 42) scale(1.42)" stroke="#8eb2ff" stroke-dasharray="4 4"/>
+    <use xlink:href="#plate" transform="translate(0 40) scale(1.25)" stroke="#fff" stroke-width="2" fill="#81b2ff" opacity=".38"/>
+    <use xlink:href="#edge" y="32" fill="url(#side)" opacity=".65"/>
+    <use xlink:href="#plate" y="32" fill="url(#glass)" stroke="white" stroke-width="1.6"/>
+    <use xlink:href="#edge" y="16" fill="url(#side)"/>
+    <use xlink:href="#plate" y="16" fill="url(#glass)" stroke="white" stroke-width="1.5"/>
+    <use xlink:href="#edge" fill="url(#side)"/>
+    <use xlink:href="#plate" fill="url(#top)" stroke="#cfefff" stroke-width="1.4"/>
+    <path d="m-24 3 6 3 14-14 6 17L12-3l10 5" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="white"><circle cx="-40" cy="13" r="1.5"/><circle cx="-34" cy="16" r="1.5"/><circle cx="-28" cy="19" r="1.5"/></g>
+  </g>
+  <use xlink:href="#node" x="272" y="16"/>
+</svg>

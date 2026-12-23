@@ -14,12 +14,12 @@ export async function loadEvalReports() {
         const data = await r.json();
         evalState.items = data.items || [];
         if (!evalState.items.length) {
-            list.innerHTML = `<div class="text-slate-400 italic text-xs">${data.note || "暂无报告"}</div>`;
+            list.textContent = data.note || "暂无报告";
             return;
         }
         list.innerHTML = "";
         evalState.items.forEach((rep) => {
-            const card = document.createElement("div");
+            const card = document.createElement("button");
             card.className = `eval-card ${evalState.selectedName === rep.name ? "selected" : ""}`;
             card.dataset.name = rep.name;
             const s = rep.summary || {};
@@ -60,9 +60,11 @@ async function loadEvalReport(name) {
     document.querySelectorAll(".eval-card").forEach((c) => c.classList.toggle("selected", c.dataset.name === name));
     const detail = document.getElementById("eval-detail");
     detail.innerHTML = `<div class="text-slate-400 italic">加载中...</div>`;
+    if (matchMedia("(max-width: 800px)").matches) detail.scrollIntoView({ block: "start" });
     try {
         const r = await fetch(`${API}/eval/reports/${encodeURIComponent(name)}`);
         const data = await r.json();
+        if (evalState.selectedName !== name) return;
         let html = `<div class="font-semibold text-slate-700 mb-2">${escapeHtml(name)}</div>`;
         html += `<div class="text-slate-500 mb-3">mode=${data.mode} · 题量=${data.rows} · 用时=${(data.elapsed_sec || 0).toFixed(1)}s · 明细 ${data.details_count} 条</div>`;
         if (data.mode === "retrieval") {

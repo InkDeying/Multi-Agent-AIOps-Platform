@@ -192,7 +192,7 @@ function renderIncidentList() {
     const filtered = getFilteredIncidentItems();
 
     if (filtered.length === 0) {
-        el.innerHTML = `<div class="text-slate-400 italic text-center py-8">${incidents.items.length === 0 ? "暂无诊断任务, 先去 AIOps Tab 跑一次" : "当前过滤条件下无匹配任务"}</div>`;
+        el.innerHTML = `<div class="text-slate-400 text-center py-8">${incidents.items.length === 0 ? "暂无任务，可在诊断工作台选择排队提交" : "当前过滤条件下无匹配任务"}</div>`;
         syncIncidentBulkControls(filtered);
         return;
     }
@@ -220,9 +220,9 @@ function renderIncidentList() {
                 ${renderStatusBadge(t.status)}
                 <span class="text-[10px] text-slate-400 font-mono ml-auto" title="${escapeHtml(t.id || "")}">…${escapeHtml(idTail)}</span>
             </div>
-            <div class="font-semibold text-slate-700 truncate mb-0.5">
+            <button class="task-title font-semibold text-slate-700 truncate mb-0.5">
                 ${renderSevDot(p.severity)}${escapeHtml(title)}
-            </div>
+            </button>
             ${svc}
             <div class="flex items-center gap-2 mt-1.5 text-[10px] text-slate-400">
                 <span title="${escapeHtml(t.created_at || "")}">${timeAgo(t.created_at)}</span>
@@ -255,6 +255,7 @@ export async function selectIncidentTask(taskId) {
     const detail = document.getElementById("inc-detail");
     if (detail) {
         detail.innerHTML = `<div class="text-center text-slate-400 italic py-8">加载详情...</div>`;
+        if (matchMedia("(max-width: 800px)").matches) detail.scrollIntoView({ block: "start" });
     }
     await loadIncidentDetail(taskId);
 }
@@ -615,7 +616,11 @@ if (incSearchEl) {
 }
 const incRefreshEl = document.getElementById("inc-refresh");
 if (incRefreshEl) {
-    incRefreshEl.addEventListener("click", () => loadIncidents());
+    incRefreshEl.addEventListener("click", () => {
+        loadIncidents();
+        loadQueueStatus();
+        if (incidents.selectedId) loadIncidentDetail(incidents.selectedId);
+    });
 }
 const incAutoEl = document.getElementById("inc-auto");
 if (incAutoEl) {

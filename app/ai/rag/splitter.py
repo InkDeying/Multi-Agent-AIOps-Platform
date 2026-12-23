@@ -127,9 +127,10 @@ def split_markdown(content: str, source: str) -> List[Document]:
           - parent_id      所属父块的稳定 hash id (12 位 hex)
           - parent_content 父块完整文本 (retrieval 命中 child 后返给 LLM 的就是它)
           - chunk_index    全局 child 序号
-          - h1/h2/h3       各级标题原始文本
+          - h1/h2/h3       各级标题原始文本，缺失层级为空字符串
         Child page_content 已注入章节前缀 (供 embedding)。
     """
+    content = content.removeprefix("\ufeff")
     if not content.strip():
         logger.warning(f"split_markdown: 空内容 source={source}")
         return []
@@ -175,10 +176,10 @@ def split_markdown(content: str, source: str) -> List[Document]:
     chunk_index = 0
     for parent_doc in parents:
         parent_text = parent_doc.page_content
-        meta_h = parent_doc.metadata or {}
+        # Milvus 可能按首块推断出必填标题列。纯文本、前言和跳级标题也要提供这些列。
+        headers = {key: parent_doc.metadata.get(key) or "" for _, key in _HEADERS_TO_SPLIT_ON}
         # 章节路径前缀: 拼到 child page_content 前面, 参与 embedding
-        chapter_parts = [meta_h.get("h1"), meta_h.get("h2"), meta_h.get("h3")]
-        chapter = " / ".join(p for p in chapter_parts if p)
+        chapter = " / ".join(title for title in headers.values() if title)
         prefix = f"[{chapter}]\n" if chapter else ""
         pid = _parent_id(parent_text)
 
@@ -189,7 +190,7 @@ def split_markdown(content: str, source: str) -> List[Document]:
             child = Document(
                 page_content=f"{prefix}{ct}",
                 metadata={
-                    **meta_h,
+                    **headers,
                     "source": source,
                     "chapter": chapter,
                     "parent_id": pid,

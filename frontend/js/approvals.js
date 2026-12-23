@@ -9,6 +9,7 @@ const approvals = { items: [], available: true, pollTimer: null };
 export async function loadApprovals() {
     try {
         const r = await fetch(`${API}/approvals/pending?limit=50`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
         approvals.items = data.items || [];
         approvals.available = data.available !== false;
@@ -17,6 +18,7 @@ export async function loadApprovals() {
     } catch (e) {
         approvals.available = false;
         renderApprovalBell();
+        document.getElementById("approval-list").textContent = "审批服务暂不可用，请稍后刷新。";
     }
 }
 
@@ -75,7 +77,8 @@ function renderApprovalList() {
 }
 
 async function decideApproval(reqId, decision) {
-    const reason = decision === "denied" ? (prompt("拒绝原因 (可空)") || "") : "";
+    const reason = decision === "denied" ? prompt("拒绝原因 (可空)") : "";
+    if (reason === null) return;
     try {
         const r = await fetch(`${API}/approvals/${encodeURIComponent(reqId)}/decide`, {
             method: "POST",
@@ -101,11 +104,11 @@ const panelRefreshEl = document.getElementById("approval-refresh");
 if (bellEl) {
     bellEl.addEventListener("click", () => {
         if (!panelEl) return;
-        panelEl.classList.toggle("hidden");
-        if (!panelEl.classList.contains("hidden")) loadApprovals();
+        panelEl.showModal();
+        loadApprovals();
     });
 }
-if (panelCloseEl) panelCloseEl.addEventListener("click", () => panelEl?.classList.add("hidden"));
+if (panelCloseEl) panelCloseEl.addEventListener("click", () => panelEl?.close());
 if (panelRefreshEl) panelRefreshEl.addEventListener("click", loadApprovals);
 
 // 全局轮询 (每 10s, 比 incidents 慢, 因为不在所有 tab 都重要)

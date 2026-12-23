@@ -1,4 +1,5 @@
 import { API } from "./config.js";
+import { enableReport, showOutput } from "./diagnosis-view.js";
 import { loadApprovals } from "./approvals.js";
 import { clearSkillHighlight, highlightSkill } from "./skills.js";
 import { consumeSSE, escapeHtml, renderMarkdown, setText } from "./utils.js";
@@ -19,13 +20,19 @@ document.getElementById("aiops-stop").addEventListener("click", () => {
     if (aiopsAbortController) aiopsAbortController.abort();   // 实时: 断开 SSE
     aiopsStopPolling();                                       // 排队: 停止跟踪 (后台任务仍会被 Worker 跑完)
     setAiopsRunning(false);
-    document.getElementById("aiops-status").textContent = "已停止";
+    aiopsMonitor.stop();
+    setText("aiops-status", aiopsSubmitMode === "queue" ? "已停止跟踪，任务仍在后台执行" : "已停止");
+    setText("mon-stream-hint", "");
 });
 
 // 开始/停止按钮的 disabled 状态集中管理, 实时与排队两条路径共用
 function setAiopsRunning(running) {
     document.getElementById("aiops-start").disabled = running;
-    document.getElementById("aiops-stop").disabled = !running;
+    const stop = document.getElementById("aiops-stop");
+    stop.disabled = !running;
+    stop.querySelector("span").textContent = aiopsSubmitMode === "queue" ? "停止跟踪" : "停止诊断";
+    for (const btn of [...aiopsDiagnosisModeButtons, ...aiopsSubmitModeButtons]) btn.disabled = running;
+    document.getElementById("diagnosis-console").classList.toggle("running", running);
 }
 
 function aiopsStopPolling() {
@@ -77,18 +84,20 @@ const aiopsMonitor = {
         this.cacheMissTokens = 0;
         this.hasRealUsage = false;
         setText("mon-step", "—");
-        setText("mon-step-label", "Skill Router 工作中...");
+        setText("mon-step-label", "正在分析故障");
         setText("mon-elapsed", "0.0s");
         setText("mon-tools", "0");
+        document.getElementById("feed-count").hidden = true;
         setText("mon-tools-fail", "失败 0");
         setText("mon-tokens", "0");
         setText("mon-tokens-detail", "输入 0 · 输出 0");
-        setText("mon-tokens-badge", "~估算");
+        setText("mon-tokens-badge", "估算");
+        document.getElementById("mon-step-label").removeAttribute("title");
+        document.getElementById("mon-tokens-detail").removeAttribute("title");
         setText("mon-stream-hint", "等待中");
-        document.getElementById("mon-stream").innerHTML =
-            '<span class="text-slate-400 italic">诊断开始后, 模型生成的文本会实时显示在此...</span>';
-        document.getElementById("mon-tool-feed").innerHTML =
-            '<span class="text-slate-400 italic px-2">暂无工具调用</span>';
+        setText("mon-stream", "");
+        setText("mon-tool-feed", "");
+        document.getElementById("mon-stream").dataset.empty = "等待实时输出…";
         if (this.timer) clearInterval(this.timer);
         this.timer = setInterval(() => {
             const s = ((Date.now() - this.startTs) / 1000).toFixed(1);
@@ -102,19 +111,6 @@ const aiopsMonitor = {
         }
     },
 };
-
-function showAiopsReport() {
-    document.getElementById("aiops-monitor").classList.add("hidden");
-    const rep = document.getElementById("aiops-report");
-    rep.classList.remove("hidden");
-    setText("aiops-right-title", "诊断报告");
-}
-
-function showAiopsMonitor() {
-    document.getElementById("aiops-monitor").classList.remove("hidden");
-    document.getElementById("aiops-report").classList.add("hidden");
-    setText("aiops-right-title", "诊断监控");
-}
 
 // 入口: 读取/校验输入后, 按"提交方式"分发到 实时 / 排队 两条路径
 async function startAiops() {
@@ -131,17 +127,20 @@ async function runAiopsRealtime(query) {
     const stepsEl = document.getElementById("aiops-steps");
     const reportEl = document.getElementById("aiops-report");
     const statusEl = document.getElementById("aiops-status");
-    planEl.innerHTML = '<span class="text-slate-400 italic">等待 Planner...</span>';
+    planEl.innerHTML = '<span class="hint">正在生成诊断计划…</span>';
     stepsEl.innerHTML = "";
     reportEl.innerHTML = "";
-    showAiopsMonitor();
+    document.getElementById("diagnosis-console").classList.remove("queued");
+    enableReport(false);
     aiopsMonitor.reset();
-    statusEl.textContent = "Skill Router 工作中...";
+    statusEl.textContent = "分析中";
     clearSkillHighlight();
     setAiopsRunning(true);
 
-    aiopsAbortController = new AbortController();
+    const controller = new AbortController();
+    aiopsAbortController = controller;
     let hadError = false;
+    let completed = false;
     try {
         const resp = await fetch(`${API}/aiops/diagnose`, {
             method: "POST",
@@ -151,25 +150,31 @@ async function runAiopsRealtime(query) {
                 query,
                 diagnosis_mode: aiopsDiagnosisMode,
             }),
-            signal: aiopsAbortController.signal,
+            signal: controller.signal,
         });
         await consumeSSE(resp, (ev) => {
+            if (controller.signal.aborted || hadError) return;
             if (ev?.type === "error") hadError = true;
+            if (ev?.type === "complete") completed = true;
             handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl);
         });
-        if (!hadError) statusEl.textContent = "完成 ✓";
+        if (!controller.signal.aborted && !hadError && !completed) {
+            statusEl.textContent = "连接已中断，未收到完成信号";
+        }
     } catch (e) {
-        if (e.name === "AbortError") {
-            statusEl.textContent = "已停止";
-        } else {
+        if (!controller.signal.aborted) {
             statusEl.textContent = "失败 ✗";
-            showAiopsReport();
+            enableReport(true, "错误信息");
             reportEl.innerHTML = `<p style="color:var(--st-failed)">错误: ${escapeHtml(e.message)}</p>`;
         }
     } finally {
-        setAiopsRunning(false);
-        aiopsAbortController = null;
-        aiopsMonitor.stop();
+        if (aiopsAbortController === controller) {
+            setAiopsRunning(false);
+            aiopsAbortController = null;
+            aiopsMonitor.stop();
+            setText("mon-stream-hint", completed ? "已结束" : "");
+            document.getElementById("mon-stream").dataset.empty = "本次诊断没有实时文本";
+        }
     }
 }
 
@@ -181,14 +186,17 @@ async function submitAiopsToQueue(query) {
     const reportEl = document.getElementById("aiops-report");
     const statusEl = document.getElementById("aiops-status");
 
-    planEl.innerHTML = '<span class="text-slate-400 italic">排队模式 — 任务由后台 Worker 执行</span>';
-    stepsEl.innerHTML = '<span class="text-slate-400 italic">提交后在右侧查看任务状态与排队位置</span>';
+    planEl.textContent = "排队模式由后台 Worker 执行";
+    stepsEl.textContent = "可在事件中心查看执行记录与证据链";
     clearSkillHighlight();
-    showAiopsReport();
+    document.getElementById("diagnosis-console").classList.add("queued");
+    enableReport(true, "任务状态");
     reportEl.innerHTML = '<div class="text-slate-400 italic">提交中...</div>';
     statusEl.textContent = "提交排队中...";
     aiopsStopPolling();
     setAiopsRunning(true);
+    // 入队请求返回前无法撤销，等拿到任务 ID 后再允许停止跟踪。
+    document.getElementById("aiops-stop").disabled = true;
 
     try {
         const r = await fetch(`${API}/aiops/diagnose/submit`, {
@@ -199,7 +207,7 @@ async function submitAiopsToQueue(query) {
         const data = await r.json().catch(() => null);
         if (r.status === 429) {
             const retry = data?.detail?.retry_after ?? data?.retry_after;
-            reportEl.innerHTML = `<p style="color:var(--st-pending)">提交过于频繁，请 ${retry || "稍后"} 秒后重试</p>`;
+            reportEl.innerHTML = `<p style="color:var(--st-pending)">提交过于频繁，请${retry ? `在 ${escapeHtml(retry)} 秒后` : "稍后"}重试</p>`;
             statusEl.textContent = "已限流";
             setAiopsRunning(false);
             return;
@@ -209,6 +217,7 @@ async function submitAiopsToQueue(query) {
         }
         statusEl.textContent = data.task_created ? "已入队" : "复用进行中任务";
         aiopsActiveTaskId = data.task_id;
+        document.getElementById("aiops-stop").disabled = false;
         renderAiopsTaskStatus({
             id: data.task_id, status: "pending",
             queue_position: data.queue_position, payload: {},
@@ -271,6 +280,7 @@ function renderAiopsTaskStatus(task) {
             reportEl.innerHTML = panel("运行中", "后台 Worker 正在诊断…");
             break;
         case "succeeded":
+            enableReport(true);
             statusEl.textContent = "报告已生成";
             reportEl.innerHTML = p.report
                 ? renderMarkdown(p.report)
@@ -293,24 +303,35 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
         row.textContent = [title, ...lines].join("\n");
         stepsEl.appendChild(row);
         stepsEl.scrollTop = stepsEl.scrollHeight;
+        // 专家间的私有对话不对外展示。监控只回放已经公开的调查事件。
+        const output = document.getElementById("mon-stream");
+        output.append(`${row.textContent}\n\n`);
+        output.scrollTop = output.scrollHeight;
+        setText("mon-step-label", title);
+        setText("mon-stream-hint", "调查中");
     }
 
     if (t === "start") {
-        statusEl.textContent = "Skill Router 工作中...";
+        statusEl.textContent = "分析中";
     } else if (t === "mode_selected") {
-        statusEl.textContent = ev.message;
-        if (d.effective_mode === "deep") planEl.textContent = "正在分析告警与历史线索…";
+        statusEl.textContent = ev.message || "分析中";
+        if (d.effective_mode === "deep") {
+            planEl.textContent = "正在分析告警与历史线索…";
+            document.getElementById("mon-stream").dataset.empty = "正在梳理告警和历史线索…";
+        }
     } else if (t === "investigation_review") {
         const done = d.decision === "finish";
         const title = done ? "调查结束，正在汇总报告" : d.round_no ? `第 ${d.round_no} 轮复核` : "初始假设";
         const lines = (d.hypotheses || []).map(h =>
             `${h.id} ${h.claim} · 支持 ${h.support.join(", ") || "无"} · 反证 ${h.against.join(", ") || "无"}`);
+        if (d.stop_reason) lines.push(`停止原因：${d.stop_reason}`);
         addProgress(title, [...lines, ...(d.gaps || [])]);
         statusEl.textContent = title;
         if (done && !d.round_no) planEl.textContent = "未派遣检查，请查看调查缺口。";
     } else if (t === "evidence_plan") {
         const title = d.round_no ? `第 ${d.round_no} 轮取证` : "专业取证";
         const lines = d.checks?.map(c => `${c.agent} · ${c.question}`) || d.agents;
+        if (d.round_no) setText("mon-step", `第 ${d.round_no} 轮`);
         planEl.textContent = `${title}：${lines.join("；")}`;
         addProgress(title, lines);
         statusEl.textContent = title;
@@ -322,7 +343,7 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
         addProgress("根因复核", [d.rca.root_cause]);
     } else if (t === "skill_selected") {
         highlightSkill(d.skill, d.reason);
-        statusEl.textContent = `已选 Skill: ${d.skill || "(无)"}, Planner 工作中...`;
+        statusEl.textContent = "已匹配技能，正在规划";
     } else if (t === "plan") {
         planEl.innerHTML = "";
         (d.plan || []).forEach((step, i) => {
@@ -349,6 +370,7 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
         // 监控面板: 更新当前步骤 + 清空实时输出 (每步重置)
         setText("mon-step", String(d.iteration));
         setText("mon-step-label", (d.step || "").slice(0, 40));
+        document.getElementById("mon-step-label").title = d.step || "";
         setText("mon-stream-hint", "生成中...");
         const stream = document.getElementById("mon-stream");
         if (stream) stream.textContent = "";
@@ -376,7 +398,6 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
         // 监控面板: 大屏实时输出 + token 累计 (按字符数粗估)
         const monStream = document.getElementById("mon-stream");
         if (monStream) {
-            if (monStream.querySelector(".italic")) monStream.textContent = "";
             monStream.textContent += content;
             if (monStream.textContent.length > 4000) {
                 monStream.textContent = "..." + monStream.textContent.slice(-3600);
@@ -417,14 +438,14 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
     } else if (t === "tool_call") {
         // 监控面板: 工具调用累计 + 流水列表
         aiopsMonitor.toolCount += 1;
-        const ok = d.success !== false; // 后端 ok=true / success=true 都算成功
+        const ok = (d.success ?? d.ok) !== false;
         if (!ok) aiopsMonitor.toolFail += 1;
         setText("mon-tools", String(aiopsMonitor.toolCount));
+        setText("feed-count", String(aiopsMonitor.toolCount));
+        document.getElementById("feed-count").hidden = false;
         setText("mon-tools-fail", `失败 ${aiopsMonitor.toolFail}`);
         const feed = document.getElementById("mon-tool-feed");
         if (feed) {
-            // 首次清掉占位
-            if (feed.querySelector(".italic")) feed.innerHTML = "";
             const row = document.createElement("div");
             const statusIcon = ok ? "✓" : "✗";
             const statusColor = ok ? "text-emerald-600" : "text-rose-600";
@@ -458,15 +479,15 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
         stepsEl.appendChild(div);
         stepsEl.scrollTop = stepsEl.scrollHeight;
     } else if (t === "report") {
-        showAiopsReport();
+        enableReport(true);
         reportEl.innerHTML = renderMarkdown(d.report || "");
         statusEl.textContent = "报告已生成";
         setText("mon-stream-hint", "已完成");
     } else if (t === "tool_pending_approval") {
+        showOutput("mon-tool-feed");
         // 工具被 ASK 路由阻塞, 等审批. 在工具流水里加一行黄色待批提示, 并把状态栏标黄
         const feed = document.getElementById("mon-tool-feed");
         if (feed) {
-            if (feed.querySelector(".italic")) feed.innerHTML = "";
             const row = document.createElement("div");
             row.className = "flex items-center gap-2 px-2 py-1 border";
             row.style.borderLeft = "2px solid var(--st-pending)";
@@ -498,7 +519,7 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
     } else if (t === "complete") {
         statusEl.textContent = "完成 ✓";
     } else if (t === "error") {
-        showAiopsReport();
+        enableReport(true, "错误信息");
         // 并发已满: 不是死路, 给一个"改为排队提交"的一键出口 (端到端打通排队体验)
         const limited = ev.stage === "concurrency_limited" || /并发|稍后重试|排队/.test(ev.message || "");
         const friendly = friendlyAiopsError(ev);
@@ -511,7 +532,10 @@ function handleAiopsEvent(ev, planEl, stepsEl, reportEl, statusEl) {
             const btn = document.getElementById("aiops-fallback-queue");
             if (btn) btn.addEventListener("click", () => {
                 const q = document.getElementById("aiops-query").value.trim();
-                if (q) submitAiopsToQueue(q);
+                if (q && !document.getElementById("aiops-start").disabled) {
+                    document.querySelector('[data-aiops-submit-mode="queue"]').click();
+                    submitAiopsToQueue(q);
+                }
             });
         }
     }

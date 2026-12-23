@@ -7,58 +7,51 @@ import { consumeSSE, escapeHtml, renderMarkdown } from "./utils.js";
 // ============================================================
 const chatInput = document.getElementById("chat-input");
 const chatSend = document.getElementById("chat-send");
+const chatMessages = document.getElementById("chat-messages");
 const chatWebToggle = document.getElementById("chat-web-toggle");
 const chatWebState = document.getElementById("chat-web-state");
 const chatMcpToggle = document.getElementById("chat-mcp-toggle");
 const chatMcpState = document.getElementById("chat-mcp-state");
-let chatWebEnabled = false;
-let chatMcpEnabled = true;
-
-function renderChatWebToggle() {
-    if (!chatWebToggle) return;
-    chatWebToggle.className = "px-3 py-2 border text-xs font-medium select-none transition hover:bg-slate-100";
-    if (chatWebEnabled) {
-        chatWebToggle.style.borderColor = "var(--accent)";
-        chatWebToggle.style.color = "var(--accent)";
-        chatWebState.textContent = "开";
-    } else {
-        chatWebToggle.style.borderColor = "var(--hairline)";
-        chatWebToggle.style.color = "var(--text-muted)";
-        chatWebState.textContent = "关";
+function bindChatToggle(button, label, enabled) {
+    function render() {
+        button.setAttribute("aria-pressed", enabled);
+        label.textContent = enabled ? "开" : "关";
     }
-}
-if (chatWebToggle) {
-    chatWebToggle.addEventListener("click", () => {
-        chatWebEnabled = !chatWebEnabled;
-        renderChatWebToggle();
+    button.addEventListener("click", () => {
+        enabled = !enabled;
+        render();
     });
-    renderChatWebToggle();
+    render();
+    return () => enabled;
 }
+const chatWebEnabled = bindChatToggle(chatWebToggle, chatWebState, false);
+const chatMcpEnabled = bindChatToggle(chatMcpToggle, chatMcpState, true);
+document.querySelectorAll(".suggestions button").forEach((button) => {
+    button.addEventListener("click", () => {
+        chatInput.value = button.textContent;
+        chatInput.focus();
+    });
+});
 
-function renderChatMcpToggle() {
-    if (!chatMcpToggle) return;
-    chatMcpToggle.className = "px-3 py-2 border text-xs font-medium select-none transition hover:bg-slate-100";
-    if (chatMcpEnabled) {
-        chatMcpToggle.style.borderColor = "var(--accent)";
-        chatMcpToggle.style.color = "var(--accent)";
-        chatMcpState.textContent = "开";
-    } else {
-        chatMcpToggle.style.borderColor = "var(--hairline)";
-        chatMcpToggle.style.color = "var(--text-muted)";
-        chatMcpState.textContent = "关";
+// 回答在流式生成时会重绘，复制事件只绑定一次。直接读取 code，避免复制语言、按钮和视觉换行。
+chatMessages.addEventListener("click", async (event) => {
+    const button = event.target.closest(".copy-code");
+    if (!button) return;
+    const code = button.closest(".chat-code").querySelector("code");
+    const label = button.querySelector("span");
+    try {
+        await navigator.clipboard.writeText(code.textContent);
+        label.textContent = "已复制";
+    } catch {
+        window.getSelection()?.selectAllChildren(code);
+        label.textContent = "请手动复制";
     }
-}
-if (chatMcpToggle) {
-    chatMcpToggle.addEventListener("click", () => {
-        chatMcpEnabled = !chatMcpEnabled;
-        renderChatMcpToggle();
-    });
-    renderChatMcpToggle();
-}
+    setTimeout(() => { label.textContent = "复制代码"; }, 1800);
+});
 
 chatSend.addEventListener("click", sendChat);
 chatInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         sendChat();
     }
@@ -66,7 +59,7 @@ chatInput.addEventListener("keydown", (e) => {
 
 async function sendChat() {
     const question = chatInput.value.trim();
-    if (!question) return;
+    if (!question || chatSend.disabled) return;
     chatInput.value = "";
 
     appendChatMsg("user", question);
@@ -84,8 +77,8 @@ async function sendChat() {
             body: JSON.stringify({
                 session_id: getChatSessionId(),
                 question,
-                web_search: chatWebEnabled,
-                mcp_tools: chatMcpEnabled,
+                web_search: chatWebEnabled(),
+                mcp_tools: chatMcpEnabled(),
             }),
         });
 
@@ -113,19 +106,20 @@ async function sendChat() {
                     if (thinkingStarted) collapseThinkingBubble(thinkingBubble);
                     assistantBubble.parentElement.style.display = "";
                 }
+                const nearBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight < 60;
                 buf += ev.content;
-                assistantBubble.innerHTML = renderMarkdown(buf);
-                const container = document.getElementById("chat-messages");
-                container.scrollTop = container.scrollHeight;
+                assistantBubble.innerHTML = renderMarkdown(buf, { copyCode: true });
+                if (nearBottom) chatMessages.scrollTop = chatMessages.scrollHeight;
             } else if (ev.type === "error") {
                 finalizeChatProgress(progressBox, true);
                 assistantBubble.parentElement.style.display = "";
                 assistantBubble.innerHTML = `<span class="text-red-500">错误: ${escapeHtml(ev.message)}</span>`;
             }
         });
-        if (!tokenStarted) {
-            // 没拿到任何 token, 清理占位气泡
-            assistantBubble.parentElement.remove();
+        if (!tokenStarted && !assistantBubble.textContent) {
+            finalizeChatProgress(progressBox, true);
+            assistantBubble.parentElement.style.display = "";
+            assistantBubble.textContent = "本次未收到回答，请稍后重试。";
         }
         if (!thinkingStarted) {
             thinkingBubble.wrap.remove();
@@ -133,7 +127,7 @@ async function sendChat() {
     } catch (e) {
         finalizeChatProgress(progressBox, true);
         assistantBubble.parentElement.style.display = "";
-        assistantBubble.innerHTML = `<span class="text-red-500">网络错误: ${e.message}</span>`;
+        assistantBubble.innerHTML = `<span class="text-red-500">网络错误: ${escapeHtml(e.message)}</span>`;
     } finally {
         chatSend.disabled = false;
         chatInput.focus();
@@ -143,17 +137,14 @@ async function sendChat() {
 // --- RAG Chat 思考过程气泡 (qwen3/qwen-plus-latest 等支持 thinking 的模型才会有) ---
 function appendThinkingBubble() {
     const container = document.getElementById("chat-messages");
-    const placeholder = container.querySelector(".text-center.italic");
-    if (placeholder) placeholder.remove();
-
     const wrap = document.createElement("div");
     wrap.className = "flex justify-start";
     wrap.innerHTML = `
       <div class="rag-thinking bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-500 max-w-[85%] space-y-1">
-        <div class="rag-thinking-head flex items-center gap-1.5 cursor-pointer select-none">
+        <button class="rag-thinking-head flex items-center gap-1.5 cursor-pointer select-none" aria-expanded="true">
           <span class="font-medium text-slate-600">思考过程</span>
           <span class="rag-thinking-toggle ml-auto text-[10px] text-slate-400">▼ 收起</span>
-        </div>
+        </button>
         <pre class="rag-thinking-content whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-slate-500 max-h-48 overflow-auto"></pre>
       </div>`;
     container.appendChild(wrap);
@@ -165,6 +156,7 @@ function appendThinkingBubble() {
     const toggle = wrap.querySelector(".rag-thinking-toggle");
     head.addEventListener("click", () => {
         const hidden = content.classList.toggle("hidden");
+        head.setAttribute("aria-expanded", !hidden);
         toggle.textContent = hidden ? "▶ 展开" : "▼ 收起";
     });
     return { wrap, box, content, head, toggle };
@@ -173,15 +165,13 @@ function appendThinkingBubble() {
 function collapseThinkingBubble(bundle) {
     if (!bundle || !bundle.content) return;
     bundle.content.classList.add("hidden");
+    bundle.head.setAttribute("aria-expanded", false);
     if (bundle.toggle) bundle.toggle.textContent = "▶ 展开";
 }
 
 // --- RAG Chat 进度条 (类似 AIOps 步骤卡片) ---
 function appendChatProgress() {
     const container = document.getElementById("chat-messages");
-    const placeholder = container.querySelector(".text-center.italic");
-    if (placeholder) placeholder.remove();
-
     const wrap = document.createElement("div");
     wrap.className = "flex justify-start";
     wrap.innerHTML = `
@@ -211,7 +201,7 @@ function appendChatProgressRow(box, ev) {
     const row = document.createElement("div");
     row.className = "rag-progress-row";
 
-    const headLine = document.createElement("div");
+    const headLine = document.createElement(hasDetails ? "button" : "div");
     headLine.className = "flex items-center gap-1.5 flex-wrap" + (hasDetails ? " cursor-pointer hover:bg-indigo-100/40 rounded px-0.5 -mx-0.5" : "");
     headLine.innerHTML = `
       <span class="shrink-0">${icon}</span>
@@ -222,6 +212,7 @@ function appendChatProgressRow(box, ev) {
     row.appendChild(headLine);
 
     if (hasDetails) {
+        headLine.setAttribute("aria-expanded", false);
         const panel = document.createElement("div");
         panel.className = "rag-details mt-1 ml-5 hidden text-[11px] text-slate-600 bg-white border border-indigo-100 rounded p-2 space-y-1";
         panel.innerHTML = detailsHtml;
@@ -229,6 +220,7 @@ function appendChatProgressRow(box, ev) {
         headLine.addEventListener("click", () => {
             const opened = !panel.classList.contains("hidden");
             panel.classList.toggle("hidden");
+            headLine.setAttribute("aria-expanded", !opened);
             const tog = headLine.querySelector(".rag-toggle");
             if (tog) tog.textContent = opened ? "▶ 详情" : "▼ 收起";
         });
@@ -347,14 +339,13 @@ function iconForRagStage(stage) {
 function appendChatMsg(role, content) {
     const container = document.getElementById("chat-messages");
     // 清掉初始提示
-    const placeholder = container.querySelector(".text-center.italic");
-    if (placeholder) placeholder.remove();
+    document.getElementById("chat-welcome")?.remove();
 
     const wrap = document.createElement("div");
     wrap.className = "flex " + (role === "user" ? "justify-end" : "justify-start");
     const bubble = document.createElement("div");
-    bubble.className = `chat-msg ${role}`;
-    bubble.innerHTML = role === "user" ? escapeHtml(content) : renderMarkdown(content);
+    bubble.className = role === "user" ? "chat-msg user" : "chat-msg assistant prose";
+    bubble.textContent = content;
     wrap.appendChild(bubble);
     container.appendChild(wrap);
     container.scrollTop = container.scrollHeight;
@@ -398,7 +389,7 @@ if (chatEscalateBtn) {
                 throw new Error(`HTTP ${r.status}: ${txt.slice(0, 200)}`);
             }
             const data = await r.json();
-            chatEscalateBtn.textContent = `已升级 ✓ ${data.task_id}`;
+            chatEscalateBtn.textContent = "已升级 ✓";
             // 自动跳事件中心 + 选中新任务
             const incTab = document.querySelector('[data-tab="incidents"]');
             if (incTab) incTab.click();

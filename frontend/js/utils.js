@@ -58,32 +58,73 @@ export function escapeHtml(s) {
         .replace(/"/g, "&quot;");
 }
 
-// 极简 Markdown -> HTML (够用即可, 不引第三方库)
-export function renderMarkdown(md) {
+// 只在正文中解析行内标记，用户和模型的 HTML 都按纯文本处理。
+function inlineMarkdown(text) {
+    return escapeHtml(text).replace(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g, (_, code, bold) =>
+        code !== undefined ? `<code>${code}</code>`
+            : `<strong>${bold.replace(/`([^`]+)`/g, "<code>$1</code>")}</strong>`
+    );
+}
+
+// 按块渲染，代码内容不再经过标题、列表和换行替换。流式输出尚未闭合的围栏也按代码展示。
+export function renderMarkdown(md, { copyCode = false } = {}) {
     if (!md) return "";
-    // 处理 LLM 偶尔输出 \n 字面量 (而非实际换行) 的 bug
-    // (\\\\n 在 JS 字符串里就是 \n 两个字符, 把它替换成真换行)
-    let s = String(md).replace(/\\n/g, "\n").replace(/\\t/g, "\t");
-    let h = escapeHtml(s);
-    // 代码块
-    h = h.replace(/```([\s\S]*?)```/g, (_, code) => `<pre><code>${code}</code></pre>`);
-    // 行内代码
-    h = h.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-    // 标题
-    h = h.replace(/^### (.+)$/gm, "<h3>$1</h3>");
-    h = h.replace(/^## (.+)$/gm, "<h2>$1</h2>");
-    h = h.replace(/^# (.+)$/gm, "<h1>$1</h1>");
-    // 加粗
-    h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    // 列表
-    h = h.replace(/^[\-\*] (.+)$/gm, "<li>$1</li>");
-    h = h.replace(/(<li>[\s\S]*?<\/li>)(\n<li>)/g, "$1$2");
-    h = h.replace(/(<li>[\s\S]+?<\/li>)/g, (m) => `<ul>${m}</ul>`);
-    h = h.replace(/<\/ul>\s*<ul>/g, "");
-    // 段落
-    h = h.replace(/\n\n/g, "</p><p>");
-    h = h.replace(/\n/g, "<br>");
-    return `<p>${h}</p>`;
+    const lines = String(md).replace(/\r\n?/g, "\n").split("\n");
+    const blocks = [];
+    let paragraph = [];
+    function flushParagraph() {
+        if (!paragraph.length) return;
+        blocks.push(`<p>${paragraph.map(inlineMarkdown).join("<br>")}</p>`);
+        paragraph = [];
+    }
+
+    const listItem = /^\s*(?:[-*+]|(\d{1,9})[.)])\s+(.+)$/;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const fence = line.match(/^\s*(`{3,}|~{3,})([^`~]*)$/);
+        const heading = line.match(/^\s*(#{1,6})\s+(.+)$/);
+        const item = line.match(listItem);
+        if (line.trim() && !fence && !heading && !item) {
+            paragraph.push(line);
+            continue;
+        }
+        flushParagraph();
+        if (fence) {
+            const marker = fence[1];
+            const code = [];
+            while (++i < lines.length) {
+                const end = lines[i].trim();
+                if (end.startsWith(marker) && /^(?:`+|~+)$/.test(end)) break;
+                code.push(lines[i]);
+            }
+            const pre = `<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`;
+            if (copyCode) {
+                const language = escapeHtml(fence[2].trim().split(/\s+/, 1)[0] || "代码");
+                blocks.push(`<div class="chat-code"><div class="code-toolbar"><span>${language}</span>
+                    <button type="button" class="copy-code"><svg aria-hidden="true"><use href="/icons.svg#copy"/></svg><span>复制代码</span></button>
+                </div>${pre}</div>`);
+            } else {
+                blocks.push(pre);
+            }
+        } else if (heading) {
+            const tag = `h${heading[1].length}`;
+            blocks.push(`<${tag}>${inlineMarkdown(heading[2])}</${tag}>`);
+        } else if (item) {
+            const ordered = Boolean(item[1]);
+            const tag = ordered ? "ol" : "ul";
+            const start = ordered && item[1] !== "1" ? ` start="${item[1]}"` : "";
+            const rows = [item[2]];
+            while (i + 1 < lines.length) {
+                const next = lines[i + 1].match(listItem);
+                if (!next || Boolean(next[1]) !== ordered) break;
+                rows.push(next[2]);
+                i++;
+            }
+            blocks.push(`<${tag}${start}>${rows.map(row => `<li>${inlineMarkdown(row)}</li>`).join("")}</${tag}>`);
+        }
+    }
+    flushParagraph();
+    return blocks.join("");
 }
 
 export function setText(id, v) {

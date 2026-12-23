@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 162 84" fill="none">
+    <defs>
+        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f0f6ff"/><stop offset="1" stop-color="#c3d9ff"/></linearGradient>
+        <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f2f7ff"/></linearGradient>
+    </defs>
+    <ellipse cx="81" cy="74" rx="60" ry="6" fill="#edf3ff"/>
+    <g stroke="#a5bded" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M17 36h13m-6.5-6.5v13M132 18h9m-4.5-4.5v9M122 61h14m8 0h3M19 61h27"/>
+        <circle cx="142" cy="43" r="2"/><circle cx="42" cy="13" r="2"/>
+        <rect x="52" y="6" width="70" height="52" rx="7" fill="url(#glass)" transform="rotate(9 87 32)" opacity=".65"/>
+        <rect x="41" y="19" width="75" height="52" rx="7" fill="url(#panel)" stroke-width="1.4"/>
+        <path d="M41 32v-6a7 7 0 0 1 7-7h61a7 7 0 0 1 7 7v6Z" fill="url(#glass)"/>
+        <path d="M49 26h.1m5 0h.1m5 0h.1" stroke="#779df1" stroke-width="3"/>
+        <path d="m62 43 9 8-9 8m16 0h13" stroke="#638fea" stroke-width="3.2"/>
+    </g>
+    <path d="M113 40q1 11 11 12-10 1-11 12-1-11-11-12 10-1 11-12Z" fill="#79a3ff" stroke="#fff" stroke-width="2"/>
+</svg>

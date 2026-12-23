@@ -6,7 +6,7 @@ function renderWikiMarkdown(md) {
     if (!md) return "";
     const html = renderMarkdown(md);
     return html.replace(/\[\[([a-z0-9_\-]+)\/([a-z0-9_\-]+)\]\]/gi, (_, cat, slug) =>
-        `<a class="wikilink" data-wiki-ref="${escapeHtml(cat)}/${escapeHtml(slug)}">[[${escapeHtml(cat)}/${escapeHtml(slug)}]]</a>`
+        `<button class="wikilink" data-wiki-ref="${escapeHtml(cat)}/${escapeHtml(slug)}">[[${escapeHtml(cat)}/${escapeHtml(slug)}]]</button>`
     );
 }
 
@@ -59,7 +59,7 @@ function renderWikiPageList() {
     }
     el.innerHTML = "";
     filtered.forEach((p) => {
-        const card = document.createElement("div");
+        const card = document.createElement("button");
         card.className = `wiki-page-card ${wiki.selectedRef === p.ref ? "selected" : ""}`;
         card.dataset.ref = p.ref;
         const catTag = `<span class="wiki-cat-tag wiki-cat-${p.category}">${p.category}</span>`;
@@ -83,11 +83,14 @@ async function loadWikiPage(category, slug) {
     setText("wiki-page-title", ref);
     setText("wiki-page-meta", "");
     const content = document.getElementById("wiki-page-content");
+    content.scrollTop = 0;
+    if (matchMedia("(max-width: 800px)").matches) content.parentElement.scrollIntoView({ block: "start" });
     content.innerHTML = `<div class="text-slate-400 italic text-center py-8">加载中...</div>`;
     try {
         const r = await fetch(`${API}/wiki/pages/${encodeURIComponent(category)}/${encodeURIComponent(slug)}`);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();
+        if (wiki.selectedRef !== ref) return;
         content.innerHTML = renderWikiMarkdown(data.content || "");
         setText("wiki-page-meta", `${data.size_bytes || 0} bytes · ${timeAgo(data.modified_at)}`);
         // 给所有 wikilink 接点击 → 跳转
