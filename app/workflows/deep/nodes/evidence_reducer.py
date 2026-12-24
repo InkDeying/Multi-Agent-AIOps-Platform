@@ -64,6 +64,31 @@ def evidence_kind(ev):
     return meta.get("kind", "fact")
 
 
+_OUTCOME_KB_MAX_HITS = 3
+_OUTCOME_KB_SNIPPET_CHARS = 120
+
+
+def _compact_context_hits(observation: Any) -> list[dict[str, Any]]:
+    """为控制器 outcomes 裁剪知识库结构化命中，控住上下文预算。"""
+    raw_hits = observation.get("hits") if isinstance(observation, dict) else None
+    if not isinstance(raw_hits, list):
+        return []
+    compact: list[dict[str, Any]] = []
+    for item in raw_hits[:_OUTCOME_KB_MAX_HITS]:
+        if not isinstance(item, dict):
+            continue
+        compact.append(
+            {
+                "source": str(item.get("source") or "")[:80],
+                "chapter": str(item.get("chapter") or "")[:100],
+                "score": item.get("score"),
+                "snippet": str(item.get("snippet") or "")[:_OUTCOME_KB_SNIPPET_CHARS],
+                "parent_id": str(item.get("parent_id") or "")[:64],
+            }
+        )
+    return compact
+
+
 def _reduce_round(state):
     facts = dict(state.get("facts", {}))
     outcomes = dict(state.get("outcomes", {}))
@@ -82,9 +107,14 @@ def _reduce_round(state):
         if kind == "fact" and (not content.get("observation") or content.get("target") != check["target"]
                                or content.get("window") != [check["start"], check["end"]]):
             kind = "gap"
-        outcomes[ref] = {"kind": kind, "probe": check["probe"], "summary": ev["summary"][:320]}
+        outcome = {"kind": kind, "probe": check["probe"], "summary": ev["summary"][:320]}
+        if kind == "context":
+            hits = _compact_context_hits(content.get("observation"))
+            if hits:
+                outcome["hits"] = hits
+        outcomes[ref] = outcome
         if kind == "fact":
-            facts[ref] = {**outcomes[ref], **content["observation"], "tests": check["tests"]}
+            facts[ref] = {**outcome, **content["observation"], "tests": check["tests"]}
             progress = True
     return {
         "facts": facts, "outcomes": outcomes, "progress": progress,

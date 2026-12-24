@@ -352,6 +352,126 @@ class ReplayTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(rca["verdict"], "supported")
         self.assertEqual(logs.await_count, 1)
 
+    async def test_kb_probe_preserves_top3_structured_hits_in_outcomes_and_report(self):
+        from app.ai.tools.knowledge import search_knowledge_base
+        from app.workflows.deep.specialists.probes import bind_probe, observe
+
+        long_preview = "现象说明：" + ("超长第一段内容" * 80)
+        mysql_chapter = "MySQL On-Call SOP / 第二章 连接类问题 / 2.1 连接数打满 (Too many connections)"
+        hits_meta = [
+            {
+                "source": "oncall_eval_runbooks.md",
+                "chapter": "OnCall / Redis / Redis 连接池耗尽排查",
+                "preview": f"[OnCall / Redis / Redis 连接池耗尽排查] {long_preview}",
+                "score": 0.9123,
+                "parent_id": "pid-1",
+            },
+            {
+                "source": "mysql_oncall_sop.md",
+                "chapter": mysql_chapter,
+                "preview": (
+                    f"[{mysql_chapter}] ## 2.1 连接数打满 #### 排查 "
+                    "```sql SHOW VARIABLES LIKE 'max_connections'; ```"
+                ),
+                "score": 0.8456,
+                "parent_id": "pid-2",
+            },
+            {
+                "source": "0212__redis__high-mem.md",
+                "chapter": "Redis 告警 / 内存碎片率排查",
+                "preview": "[Redis 告警 / 内存碎片率排查] 关注 mem_fragmentation_ratio 与 swap 指标",
+                "score": 0.7012,
+                "parent_id": "pid-3",
+            },
+        ]
+        self.tools.append(search_knowledge_base)
+        self.model.include_kb = True
+
+        seen_outcomes = []
+        orig_ainvoke = self.model.ainvoke
+
+        async def capture(messages):
+            payload = json.loads(messages[-1]["content"])
+            if payload.get("outcomes"):
+                seen_outcomes.append(payload["outcomes"])
+            return await orig_ainvoke(messages)
+
+        with (
+            patch(
+                "app.ai.rag.retrieval.build_context",
+                AsyncMock(return_value=(long_preview, 3, [h["source"] for h in hits_meta], hits_meta)),
+            ),
+            patch.object(self.model, "ainvoke", side_effect=capture),
+        ):
+            rca = await self.replay()
+
+        # kb.pattern 与 kb.sop 两条探针在 outcomes 中均保留全部 3 条结构化命中
+        kb_by_probe = {}
+        for batch in seen_outcomes:
+            for item in batch.values():
+                if item.get("probe") in {"kb.pattern", "kb.sop"}:
+                    kb_by_probe[item["probe"]] = item
+        self.assertEqual(set(kb_by_probe), {"kb.pattern", "kb.sop"})
+        for item in kb_by_probe.values():
+            self.assertEqual(item["kind"], "context")
+            self.assertEqual(len(item["hits"]), 3)
+            self.assertEqual([h["parent_id"] for h in item["hits"]], ["pid-1", "pid-2", "pid-3"])
+            self.assertTrue(all(len(h["snippet"]) <= 120 for h in item["hits"]))
+            # 去重章节前缀后，120 字预算内能保留关键排查命令且不重复 [chapter]
+            self.assertFalse(item["hits"][1]["snippet"].startswith(f"[{mysql_chapter}]"))
+            self.assertIn("SHOW VARIABLES LIKE 'max_connections'", item["hits"][1]["snippet"])
+
+        # 知识库证据严守 context 身份，不混入支持根因的现场事实引用
+        self.assertEqual(rca["supporting_evidence_ids"], ["ev_1", "ev_3"])
+        self.assertIn("ev_0", rca["context_refs"])
+
+        # 最终报告 240 字展示窗内 3 篇命中标题/来源均可见
+        report_text = next(e["data"]["report"] for e in self.events if e["type"] == "report")
+        self.assertIn("命中 3 篇知识", report_text)
+        self.assertIn("连接数打满", report_text)
+        self.assertIn("内存碎片率", report_text)
+
+        # 空命中仍触发 gap（不伪造 context）
+        with patch(
+            "app.ai.rag.retrieval.build_context",
+            AsyncMock(return_value=("(知识库未命中相关内容)", 0, [], [])),
+        ):
+            empty_rca = await self.replay()
+        self.assertIn("ev_0", empty_rca["gap_refs"])
+
+        # 同一受限探针重复调用只执行一次底层检索
+        build_mock = AsyncMock(
+            return_value=(long_preview, 3, [h["source"] for h in hits_meta], hits_meta)
+        )
+        with patch("app.ai.rag.retrieval.build_context", build_mock):
+            bound, _ = bind_probe(
+                search_knowledge_base,
+                {"probe": "kb.sop", "target": "cache-a", "start": 0, "end": 60},
+                "Redis 内存高",
+            )
+            first_out, second_out = await asyncio.gather(bound.ainvoke({}), bound.ainvoke({}))
+        self.assertEqual(build_mock.await_count, 1)
+        self.assertEqual(first_out, second_out)
+
+        # 自定义/mock 工具返回多段 Markdown 时同样能解析出全部 3 条并剥离重复前缀
+        md_raw = (
+            f"## 来源 1 | a.md | 章节: 第一章\n[第一章] {long_preview}\n\n"
+            "## 来源 2 | b.md | 章节: 第二章\n[第二章] 第二篇核心步骤\n\n"
+            "## 来源 3 | c.md | 章节: 第三章\n第三篇补充\n"
+        )
+        mock_tool = SimpleNamespace(name="search_knowledge_base", ainvoke=AsyncMock(return_value=md_raw))
+        summary, obs = await observe(
+            mock_tool,
+            {"probe": "kb.sop", "target": "cache-a", "start": 0, "end": 60},
+            "Redis 内存高",
+        )
+        self.assertLessEqual(len(summary), 240)
+        self.assertEqual(len(obs["hits"]), 3)
+        self.assertEqual([h["source"] for h in obs["hits"]], ["a.md", "b.md", "c.md"])
+        self.assertEqual(obs["hits"][1]["snippet"], "第二篇核心步骤")
+        self.assertIn("第二章", summary)
+        self.assertIn("第三章", summary)
+
     async def series(self, expr, start, end, step):
         self.calls.append(expr)
         signal = expr.split("{")[0]

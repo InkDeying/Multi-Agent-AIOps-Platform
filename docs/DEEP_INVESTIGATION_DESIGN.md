@@ -183,7 +183,7 @@ def decide(*, completed, limit, budget_stop, review_error, supported,
 | 去重与派遣 | 将 `probe` 解析为规范化的 `数据源 + 信号 + 目标 + 窗口 + 聚合方式 + 对比基准`，作为检查指纹。排除当前批次及已尝试的指纹；不使用自由文本或假设 ID 去重。依赖同一检查的假设共享结果。失败后切换来源须有不同检查。修复 [guard](../app/workflows/deep/nodes/specialist_dispatch.py) 的 `agents or 全员`：新模式下缺失或空列表一律不执行 |
 | 能力 | 专家注册表 ∩ 实际加载工具 ∩ 现有权限策略 ∩ 检查要求。远端指标不可用时，按同一目标寻找其他只读数据源。`LogAgent` 目前只检索模板；`RunbookAgent` 检索 SOP；`docker_logs` 属于 `InfraAgent`。知识库、Wiki、事件组仅作背景 |
 | 执行 | 专家沿用 `evaluate_tools_for_allowlist → run_parallel_agent → resolve_tool_permission → tool_executor`。用保留原工具名的受限适配器锁定查询模板与目标，执行前重新验参，禁止派生新目标。每项首版仅允许一次实际只读查询，重复调用用本项结果，不因 `max_parallel` 而放宽总量。拒绝、超时、空值、无调用均记为缺口 |
-| 取证 | 用工具适配层的结构化结果验证 `status/target/window/observations`，保留裁剪与审计。`status=ok` 的调用事件、`ToolMessage` 数量、模型摘要均不能单独证明取证成功。[Prometheus 工具](../app/ai/tools/prometheus.py) 已抽出可绑定绝对时窗的内部只读查询 `query_range_data()`，先收集结构化事实再格式化，同时保留旧工具调用签名和原有权限通道 |
+| 取证 | 用工具适配层的结构化结果验证 `status/target/window/observations`，保留裁剪与审计。`status=ok` 的调用事件、`ToolMessage` 数量、模型摘要均不能单独证明取证成功。[Prometheus 工具](../app/ai/tools/prometheus.py) 已抽出可绑定绝对时窗的内部只读查询 `query_range_data()`，先收集结构化事实再格式化，同时保留旧工具调用签名和原有权限通道；`kb.pattern / kb.sop` 直接复用 `build_context()` 返回的 Top-3 结构化 `hits_meta`（来源、章节、分数、匹配片段与 `parent_id`），在 `observation.hits` 保存完整命中、在 `outcomes` 按预算透传精简命中、在 240 字报告摘要内保留多篇标题，且维持 `kind="context"` 不进入 `facts` |
 | 引用 | 支持与反证只能指向本次已登记且有效的现场事实，二者互斥。失败仅进 `gap_refs`，知识只进 `context_refs`。同一查询的多份摘要不得算多份独立证据。越界、跨调查、引用 RCA 自身或无对应观测的引用均剔除并记录原因，重新计算结论。禁止把证据类型权重解释为概率 |
 
 ## 5. 让报告与审计对得上

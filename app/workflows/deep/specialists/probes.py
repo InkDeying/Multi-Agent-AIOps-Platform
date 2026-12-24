@@ -198,6 +198,109 @@ async def observe_series(probe, check):
     )
 
 
+_KB_MAX_HITS = 3
+_KB_SNIPPET_CHARS = 240
+_KB_SUMMARY_BUDGET = 240
+_KB_SECTION_RE = re.compile(
+    r"^##\s*来源\s*\d+\s*\|\s*([^|\n]+?)(?:\s*\|\s*章节:\s*([^\n]+))?\s*$",
+    re.MULTILINE,
+)
+
+
+def _collapse_ws(text: str) -> str:
+    return " ".join(str(text or "").split())
+
+
+def _strip_chapter_prefix(snippet: str, chapter_full: str) -> str:
+    if chapter_full:
+        return snippet.removeprefix(f"[{chapter_full}]").strip()
+    return snippet
+
+
+def _normalize_kb_hits(hits_meta: list[dict]) -> list[dict]:
+    """规范化知识库命中条目，去重章节前缀并保留来源、章节、相关性分数与匹配片段。"""
+    hits = []
+    for item in hits_meta[:_KB_MAX_HITS]:
+        if not isinstance(item, dict):
+            continue
+        source = _collapse_ws(item.get("source") or "")[:120]
+        chapter_full = _collapse_ws(item.get("chapter") or "")
+        chapter = chapter_full[:120]
+        raw_snippet = _collapse_ws(item.get("preview") or item.get("snippet") or "")
+        snippet = _strip_chapter_prefix(raw_snippet, chapter_full)[:_KB_SNIPPET_CHARS]
+        parent_id = _collapse_ws(item.get("parent_id") or "")[:64]
+        raw_score = item.get("score")
+        score = None
+        if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool) and math.isfinite(raw_score):
+            score = round(float(raw_score), 4)
+        if not (source or chapter or snippet):
+            continue
+        hits.append(
+            {
+                "source": source,
+                "chapter": chapter,
+                "score": score,
+                "snippet": snippet,
+                "parent_id": parent_id,
+            }
+        )
+    return hits
+
+
+def _parse_kb_markdown(raw: str) -> list[dict]:
+    """兜底解析纯文本/Markdown 形式的知识库返回（供 mock 或自定义工具兼容）。"""
+    matches = list(_KB_SECTION_RE.finditer(raw))
+    if not matches:
+        snippet = _collapse_ws(raw)[:_KB_SNIPPET_CHARS]
+        return (
+            [{"source": "", "chapter": "", "score": None, "snippet": snippet, "parent_id": ""}]
+            if snippet
+            else []
+        )
+    hits = []
+    for idx, match in enumerate(matches[:_KB_MAX_HITS]):
+        body_start = match.end()
+        body_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
+        chapter_full = _collapse_ws(match.group(2) or "")
+        raw_snippet = _collapse_ws(raw[body_start:body_end])
+        hits.append(
+            {
+                "source": _collapse_ws(match.group(1))[:120],
+                "chapter": chapter_full[:120],
+                "score": None,
+                "snippet": _strip_chapter_prefix(raw_snippet, chapter_full)[:_KB_SNIPPET_CHARS],
+                "parent_id": "",
+            }
+        )
+    return hits
+
+
+def _format_kb_summary(hits: list[dict], *, budget: int = _KB_SUMMARY_BUDGET) -> str:
+    """将 Top-N 命中压成紧凑摘要，确保在 240 字窗口内多篇来源与标题均可见。"""
+    if len(hits) == 1 and not hits[0]["source"] and not hits[0]["chapter"]:
+        return hits[0]["snippet"][:budget]
+    prefix = f"命中 {len(hits)} 篇知识："
+    per_hit = max(36, (budget - len(prefix) - max(0, len(hits) - 1)) // len(hits))
+    parts = []
+    for idx, hit in enumerate(hits, 1):
+        score_tag = f"[{hit['score']:.2f}] " if hit["score"] is not None else ""
+        title = hit["chapter"].split(" / ")[-1].strip() if hit["chapter"] else ""
+        src = hit["source"].rsplit("/", 1)[-1].strip() if hit["source"] else ""
+        if title and src:
+            room = max(12, per_hit - len(f"{idx}. {score_tag}") - 2)
+            src_short = src[: min(len(src), max(10, room // 3))]
+            title_short = title[: max(8, room - len(src_short))]
+            label = f"{title_short}({src_short})"
+        else:
+            label = (title or src or hit["snippet"])[: max(12, per_hit - len(f"{idx}. {score_tag}"))]
+        parts.append(f"{idx}. {score_tag}{label}")
+    summary = prefix + "；".join(parts)
+    if len(hits) == 1 and hits[0]["snippet"] and len(summary) + 6 < budget:
+        rest = budget - len(summary) - 3
+        summary += " — " + hits[0]["snippet"][:rest]
+    return summary[:budget]
+
+
 def _text(raw):
     if isinstance(raw, list):
         return "\n".join(v.get("text", "") for v in raw if isinstance(v, dict))
@@ -224,12 +327,24 @@ async def observe(tool, check, query):
             raise ValueError("未知指标提供方")
         return await observe_series(probe, check)
     if probe.tool == "search_knowledge_base":
-        raw = _text(
-            await tool.ainvoke({"query": f"{probe.signal} {query[:300]}"})
-        ).strip()
-        if not raw or raw.startswith(("知识库中没有", "[失败", "[拒绝")):
+        from app.ai.tools.knowledge import search_knowledge_base
+
+        kb_query = f"{probe.signal} {query[:300]}"
+        if tool is search_knowledge_base:
+            from app.ai.rag.retrieval import build_context
+
+            _raw, hit_count, _sources, hits_meta = await build_context(kb_query)
+            if hit_count <= 0 or not hits_meta:
+                raise ValueError("无知识命中")
+            hits = _normalize_kb_hits(hits_meta)
+        else:
+            raw = _text(await tool.ainvoke({"query": kb_query})).strip()
+            if not raw or raw.startswith(("知识库中没有", "[失败", "[拒绝")):
+                raise ValueError("无知识命中")
+            hits = _parse_kb_markdown(raw)
+        if not hits:
             raise ValueError("无知识命中")
-        return raw[:320], {}
+        return _format_kb_summary(hits), {"hits": hits}
     if probe.tool == "docker_inspect":
         result = json.loads(
             _text(await tool.ainvoke({"name": target, "observation": True}))
